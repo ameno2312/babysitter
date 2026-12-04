@@ -219,9 +219,9 @@
         start_time: startVal,
         end_time: endVal,
         children: String(fd.get('children') || '').trim(),
-        adult_at_home: String(fd.get('adult_at_home') || '').trim() || null,
+        adult_at_home: String(fd.get('adult_at_home') || '').trim(),
         pickup_dropoff: String(fd.get('pickup_dropoff') || 'No').trim(),
-        notes: String(fd.get('notes') || '').trim() || null,
+        notes: String(fd.get('notes') || '').trim(),
         status: 'pending'
       };
 
