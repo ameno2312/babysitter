@@ -18,8 +18,12 @@ const num = (d, ks) => { const o = { ...d }; ks.forEach(k => o[k] = +d[k] || 0);
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); };
 const copy = async t => { try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); } toast('Copied – paste into WhatsApp ✅'); };
 const download = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); };
-const sheet = h => { $('#sheet .panel').innerHTML = h + '<button class="btn ghost" data-act="close">Close</button>'; $('#sheet').classList.add('show'); $('#sheet .panel').scrollTop = 0; };
-const closeSheet = () => { state.pendingBookingDraft = null; $('#sheet').classList.remove('show'); };
+let sheetTimer;
+const sheet = h => { clearTimeout(sheetTimer); const s = $('#sheet'); s.classList.remove('closing'); $('#sheet .panel').innerHTML = h + '<button class="btn ghost" data-act="close">Close</button>'; s.classList.add('show'); $('#sheet .panel').scrollTop = 0; };
+const closeSheet = () => {
+  state.pendingBookingDraft = null; const s = $('#sheet'); if (!s.classList.contains('show')) return;
+  s.classList.add('closing'); clearTimeout(sheetTimer); sheetTimer = setTimeout(() => s.classList.remove('show', 'closing'), 200);
+};
 
 const state = {
   tab: 'home',
@@ -735,8 +739,11 @@ function monthPicker(year) {
 
 /* ------------------------------- RENDER & EVENTS ------------------------------- */
 const views = { home: viewHome, schedule: viewSchedule, clients: viewClients, money: viewMoney };
-function render() {
-  $('#app').innerHTML = views[state.tab]();
+function render(animate) {
+  const app = $('#app');
+  app.innerHTML = views[state.tab]();
+  app.classList.remove('enter');
+  if (animate) { void app.offsetWidth; app.classList.add('enter'); }
   // nav buttons may use data-tab OR data-act="tab" data-id="…"
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', (b.dataset.tab || b.dataset.id) === state.tab));
 }
@@ -762,7 +769,7 @@ document.addEventListener('click', e => {
     state.tab = tabName;
     if (state.tab !== 'home') state.homeDetail = null;
     if (state.tab === 'schedule' && !state.calDate) state.calDate = Store.today();
-    return render();
+    return render(true);
   }
   const a = t.dataset.act, id = t.dataset.id;
   if (a === 'backdrop') { if (e.target === t) closeSheet(); return; }
@@ -771,7 +778,7 @@ document.addEventListener('click', e => {
   if (a === 'sched') {
     state.sched = id;
     if (id === 'calendar' && !state.calDate) state.calDate = Store.today();
-    return render();
+    return render(true);
   }
   if (a === 'pickCalDate') {
     state.calDate = id;
@@ -783,14 +790,14 @@ document.addEventListener('click', e => {
     const nextYm = shiftYm(curYm, -1);
     state.calMonth = nextYm;
     state.calDate = `${nextYm}-01`;
-    return render();
+    return render(true);
   }
   if (a === 'calNext') {
     const curYm = state.calMonth || (state.calDate ? state.calDate.slice(0, 7) : Store.today().slice(0, 7));
     const nextYm = shiftYm(curYm, 1);
     state.calMonth = nextYm;
     state.calDate = `${nextYm}-01`;
-    return render();
+    return render(true);
   }
   if (a === 'calToday') {
     const td = Store.today();
@@ -800,16 +807,16 @@ document.addEventListener('click', e => {
   }
   if (a === 'homeDetail') {
     state.homeDetail = id;
-    return render();
+    return render(true);
   }
   if (a === 'backHome') {
     state.homeDetail = null;
-    return render();
+    return render(true);
   }
   if (a === 'pickMonth') return monthPicker();          // in-app picker (iOS has no <input type=month>)
   if (a === 'mpYear') return monthPicker(+id);
-  if (a === 'setMonth') { state.month = id; state.homeDetail = null; closeSheet(); return render(); }
-  if (a === 'money') { state.money = id; return render(); }
+  if (a === 'setMonth') { state.month = id; state.homeDetail = null; closeSheet(); return render(true); }
+  if (a === 'money') { state.money = id; return render(true); }
   if (a === 'newBooking') return bookingForm(null, 'confirmed');
   if (a === 'newQuote') return bookingForm(null, 'inquiry');
   if (a === 'editBooking') return bookingForm(id);
@@ -964,7 +971,7 @@ Store.on('change', () => {
 Store.on('signedout', () => { render(); showLogin('Session expired – please sign in again.'); });
 
 (async () => {
-  render();
+  render(true);
   setSyncBadge(Store.sync.status(), Store.sync.pending());
   const mode = await Store.auth.init();
   if (mode === 'out') showLogin();
