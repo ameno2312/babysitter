@@ -1,9 +1,12 @@
 /* ===========================================================================
-   store.js – DATA LAYER with Supabase sync + AES-GCM client encryption.
+   store.js – DATA LAYER with Supabase sync + shared-passphrase AES-GCM client encryption.
 - localStorage = instant local cache + offline fallback (UI stays synchronous).
 - Every create/edit/delete is saved locally, queued, then pushed to Supabase.
 - Offline? The queue is kept and retried when you're back online.
 - Supabase = source of truth: pulled on login/app open, and live via Realtime.
+- Sensitive client fields are encrypted as ENC:v1:<iv>:<ciphertext> before upload,
+  and decrypted on client using a key derived from a shared secret passphrase
+  (never sent to Supabase).
    =========================================================================== */
 
 /* >>> 1. PASTE YOUR PROJECT VALUES (Supabase > Project Settings > API) <<<
@@ -13,7 +16,11 @@ const SUPABASE_ANON_KEY = 'sb_publishable_8TLdde97BQd_j--zVRJ1Lw_0LXAgFVx';
 const CLOUD = !/YOUR-/.test(SUPABASE_URL + SUPABASE_ANON_KEY);   // false = stays offline-only (old behaviour)
 
 const Store = (() => {
-  const KEY = 'babysitter_pwa_v1', QKEY = 'babysitter_pwa_queue_v1', EKEY = 'babysitter_pwa_client_key_v1';
+  const KEY = 'babysitter_pwa_v1';
+  const QKEY = 'babysitter_pwa_queue_v1';
+  const EKEY = 'babysitter_pwa_client_key_v1';
+  const SALT_KEY = 'babysitter_pwa_enc_salt_v1';
+  const DEFAULT_SALT_B64 = 'YmFieXNpdHRlci1wd2EtZW5jLXNhbHQtdjE=';
   const DEFAULT_SETTINGS = { name: "Hana's Babysitting", phone: '', bank: '', acc: '', accName: '', duitnow: '', rate: 20 };
   const CLIENT_SECRET_FIELDS = ['parent', 'phone', 'address', 'emergency', 'children', 'alert', 'routine'];
   const ENC_PREFIX = 'ENC:v1:';
@@ -21,42 +28,126 @@ const Store = (() => {
   const enc = new TextEncoder();
   const dec = new TextDecoder();
   let aesKeyPromise = null;
+  let passphrasePromptPromise = null;
 
   const toB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
   const fromB64 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
 
-  function getOrCreateKey() {
+  function getSaltBytes() {
+    let saltB64 = localStorage.getItem(SALT_KEY);
+    if (!saltB64) {
+      saltB64 = DEFAULT_SALT_B64;
+      localStorage.setItem(SALT_KEY, saltB64);
+    }
+    try {
+      const bytes = fromB64(saltB64);
+      if (bytes.length >= 8) return bytes;
+    } catch (_) { }
+    return fromB64(DEFAULT_SALT_B64);
+  }
+
+  async function importRawAesKey(rawBytes) {
+    return crypto.subtle.importKey('raw', rawBytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  }
+
+  async function deriveKeyFromPassphrase(passphrase) {
+    const baseKey = await crypto.subtle.importKey(
+      'raw',
+      enc.encode(passphrase),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveBits']
+    );
+    const derivedBits = await crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt: getSaltBytes(),
+        iterations: 150000,
+        hash: 'SHA-256'
+      },
+      baseKey,
+      256
+    );
+    const rawBytes = new Uint8Array(derivedBits);
+    localStorage.setItem(EKEY, toB64(rawBytes));
+    return importRawAesKey(rawBytes);
+  }
+
+  function promptForPassphrase(message) {
+    if (passphrasePromptPromise) return passphrasePromptPromise;
+    passphrasePromptPromise = (async () => {
+      if (typeof globalThis.prompt !== 'function') return null;
+      const input = globalThis.prompt(message);
+      if (!input || !String(input).trim()) return null;
+      return String(input).trim();
+    })().finally(() => {
+      passphrasePromptPromise = null;
+    });
+    return passphrasePromptPromise;
+  }
+
+  async function getKey(allowPrompt = true) {
+    if (!globalThis.crypto || !crypto.subtle) return null;
     if (aesKeyPromise) return aesKeyPromise;
+
     aesKeyPromise = (async () => {
-      if (!globalThis.crypto || !crypto.subtle) return null;
-      let rawB64 = localStorage.getItem(EKEY);
-      if (!rawB64) {
-        const rawBytes = crypto.getRandomValues(new Uint8Array(32));
-        rawB64 = toB64(rawBytes);
-        localStorage.setItem(EKEY, rawB64);
+      const rawB64 = localStorage.getItem(EKEY);
+      if (rawB64) {
+        try {
+          return await importRawAesKey(fromB64(rawB64));
+        } catch (_) {
+          localStorage.removeItem(EKEY);
+        }
       }
-      const rawBytes = fromB64(rawB64);
-      return crypto.subtle.importKey('raw', rawBytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
-    })().catch(() => null);
+      if (!allowPrompt) return null;
+      const pass = await promptForPassphrase(
+        'Masukkan Encryption Passphrase yang sama untuk semua device (disimpan di device ini sahaja, tidak dihantar ke server):'
+      );
+      if (!pass) return null;
+      return deriveKeyFromPassphrase(pass);
+    })().catch(() => null).finally(() => {
+      aesKeyPromise = null;
+    });
+
     return aesKeyPromise;
   }
 
-  async function encryptField(val) {
+  async function setPassphrase(passphrase) {
+    const clean = String(passphrase ?? '').trim();
+    if (!clean) throw new Error('Passphrase tidak boleh kosong.');
+    if (!globalThis.crypto || !crypto.subtle) throw new Error('Web Crypto tidak disokong pada peranti ini.');
+    aesKeyPromise = null;
+    const key = await deriveKeyFromPassphrase(clean);
+    await decryptAllLocalClients(false);
+    if (CLOUD && session) {
+      await pushAll();
+      await pull();
+    }
+    emit('change');
+    return key;
+  }
+
+  function clearStoredKey() {
+    aesKeyPromise = null;
+    localStorage.removeItem(EKEY);
+  }
+
+  async function encryptField(val, allowPrompt = true) {
     const str = String(val ?? '');
     if (!str || str.startsWith(ENC_PREFIX)) return str;
-    const key = await getOrCreateKey();
+    const key = await getKey(allowPrompt);
     if (!key) return str;
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(str));
     return `${ENC_PREFIX}${toB64(iv)}:${toB64(cipherBuf)}`;
   }
 
-  async function decryptField(val) {
+  async function decryptField(val, keyOverride = null) {
     const str = String(val ?? '');
     if (!str.startsWith(ENC_PREFIX)) return str;
     const parts = str.slice(ENC_PREFIX.length).split(':');
     if (parts.length !== 2) return str;
-    const key = await getOrCreateKey();
+    const key = keyOverride || await getKey(false);
     if (!key) return str;
     try {
       const plainBuf = await crypto.subtle.decrypt(
@@ -82,12 +173,12 @@ const Store = (() => {
       routine: clientObj.routine || ''
     };
     for (const f of CLIENT_SECRET_FIELDS) {
-      row[f] = await encryptField(row[f]);
+      row[f] = await encryptField(row[f], true);
     }
     return row;
   }
 
-  async function decryptClientRow(row) {
+  async function decryptClientRow(row, keyOverride = null) {
     const obj = {
       id: row.id,
       parent: row.parent || '',
@@ -99,9 +190,35 @@ const Store = (() => {
       routine: row.routine || ''
     };
     for (const f of CLIENT_SECRET_FIELDS) {
-      obj[f] = await decryptField(obj[f]);
+      obj[f] = await decryptField(obj[f], keyOverride);
     }
     return obj;
+  }
+
+  async function decryptAllLocalClients(allowPrompt = false) {
+    if (!db || !Array.isArray(db.clients)) return false;
+    const hasAnyEnc = db.clients.some(c => CLIENT_SECRET_FIELDS.some(f => String(c[f] || '').startsWith(ENC_PREFIX)));
+    if (!hasAnyEnc) return false;
+
+    let key = await getKey(false);
+    if (!key && allowPrompt) {
+      key = await getKey(true);
+    }
+    if (!key) return false;
+
+    let changed = false;
+    const nextClients = await Promise.all(db.clients.map(async c => {
+      const decRow = await decryptClientRow(c, key);
+      if (JSON.stringify(decRow) !== JSON.stringify(c)) changed = true;
+      return decRow;
+    }));
+
+    if (changed) {
+      db.clients = nextClients;
+      persist();
+      emit('change');
+    }
+    return changed;
   }
 
   const adapter = {                                              // local cache
@@ -161,21 +278,9 @@ const Store = (() => {
   const saveQ = () => localStorage.setItem(QKEY, JSON.stringify(queue));
   let mut = 0;                                                   // counts local edits (to avoid pull overwriting them)
 
-  // Decrypt any already-cached encrypted client fields on boot
+  // Decrypt any already-cached encrypted client fields on boot (without blocking popup on initial load)
   (async () => {
-    if (!db || !Array.isArray(db.clients)) return;
-    let changed = false;
-    const decClients = await Promise.all(db.clients.map(async c => {
-      const hasEnc = CLIENT_SECRET_FIELDS.some(f => String(c[f] || '').startsWith(ENC_PREFIX));
-      if (!hasEnc) return c;
-      changed = true;
-      return decryptClientRow(c);
-    }));
-    if (changed) {
-      db.clients = decClients;
-      persist();
-      emit('change');
-    }
+    await decryptAllLocalClients(false);
   })();
 
   /* ---- row mapping: app objects <-> Supabase rows (invoice lives in `invoices`) ---- */
@@ -266,7 +371,15 @@ const Store = (() => {
     const [s, c, b, i] = (await Promise.all([sb.from('settings').select('data').eq('id', 'main').maybeSingle(), sb.from('clients').select('*'), sb.from('bookings').select('*'), sb.from('invoices').select('*')])).map(chk);
     if (mut !== before || queue.length) return false;
     const inv = Object.fromEntries((i.data || []).map(r => [r.booking_id, r]));
-    const decClients = await Promise.all((c.data || []).map(r => decryptClientRow(M.fromC(r))));
+
+    const rawClients = (c.data || []).map(r => M.fromC(r));
+    const hasEnc = rawClients.some(cl => CLIENT_SECRET_FIELDS.some(f => String(cl[f] || '').startsWith(ENC_PREFIX)));
+    let key = await getKey(false);
+    if (hasEnc && !key) {
+      key = await getKey(true);
+    }
+    const decClients = await Promise.all(rawClients.map(cl => decryptClientRow(cl, key)));
+
     if (mut !== before || queue.length) return false;
     db = {
       settings: s.data && s.data.data ? { ...DEFAULT_SETTINGS, ...s.data.data } : db.settings,
@@ -326,14 +439,14 @@ const Store = (() => {
       await flush();
       if (queue.length && !confirm('Some changes have not synced yet and will be lost. Log out anyway?')) return false;
       if (chan) { sb.removeChannel(chan); chan = null; }
-      await sb.auth.signOut(); session = null; queue = []; saveQ(); db = emptyDb(); persist(); return true;
+      await sb.auth.signOut(); session = null; queue = []; saveQ(); clearStoredKey(); db = emptyDb(); persist(); return true;
     },
   };
 
   /* ------------------------- PUBLIC API (UI uses these) ------------------------- */
   const upsert = (list, o, p) => { if (!o.id) { o.id = uid(p); list.push(o); } else { const i = list.findIndex(x => x.id === o.id); i < 0 ? list.push(o) : (list[i] = o); } persist(); return o; };
   return {
-    today, now, calc, cloud: CLOUD, auth,
+    today, now, calc, cloud: CLOUD, auth, setPassphrase, clearStoredKey,
     on: (n, f) => { hooks[n] = f; },                             // events: 'status' (state, pending), 'change', 'signedout'
     sync: { now: syncNow, status: () => st, pending: () => queue.length },
     settings: () => db.settings, saveSettings: s => { db.settings = { ...db.settings, ...s }; persist(); enqueue('settings', 'up', 'main'); },
