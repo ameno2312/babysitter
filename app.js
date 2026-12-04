@@ -505,10 +505,10 @@ function bookingForm(id, status, draftOverride = null) {
       <label>Status ${sel('status', Object.entries(ST).map(([k, v]) => [k, v[0]]), b.status)}</label></div>
     <label>Session notes <textarea name="notes" rows="2">${esc(b.notes)}</textarea></label>
     <div class="calc" id="tot"></div>
-    <button class="btn" style="width:100%;margin-top:12px">Save</button>
+<button class="btn" style="width:100%;margin-top:12px">Save</button>
     <button type="button" class="btn ok" data-act="saveShareWA" style="width:100%;margin-top:8px">💬 Save &amp; Send WhatsApp</button>
-    ${id ? `<button type="button" class="btn del" data-act="delBooking" data-id="${id}">Delete booking</button>` : ''}
-  </form>`);
+    <button type="button" class="btn alt" data-act="saveSendInfoWA" style="width:100%;margin-top:8px">📝 Borang Maklumat WhatsApp</button>
+    </form>`);
   updTotals();
 }
 
@@ -988,6 +988,22 @@ document.addEventListener('click', e => {
     });
     if (!saved) return;
     sendBooking(saved);
+    return;
+  }
+  if (a === 'saveSendInfoWA') {
+    const form = $('#sheet form[data-form="booking"]');
+    if (!form) return;
+    const isNew = !form.dataset.id;
+    const forceStatus = isNew && form.elements.status && form.elements.status.value === 'inquiry'
+      ? 'inquiry'
+      : (isNew ? 'confirmed' : null);
+    const saved = saveBookingFromForm(form, {
+      forceStatus,
+      toastMsg: 'Saved & opening info form'
+    });
+    if (!saved) return;
+    const c = Store.client(saved.clientId) || {};
+    sendWA(c, waInfoForm(saved));
     return;
   }
   if (a === 'delBooking') { if (confirm('Delete this booking?')) { Store.delBooking(id); closeSheet(); render(); toast('Deleted'); } }
