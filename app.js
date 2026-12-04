@@ -723,6 +723,16 @@ function settingsSheet() {
     ${Store.cloud ? `<button class="btn sm del" style="width:100%;margin-top:10px" data-act="logout">🚪 Log out (clears local cache)</button>` : ''}`);
 }
 
+/* Month picker sheet for Home (iPhone/iPad Safari can't show <input type="month">) */
+function monthPicker(year) {
+  const cur = state.month || Store.today().slice(0, 7), y = year || +cur.slice(0, 4);
+  const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  sheet(`<h2>Pilih bulan</h2>
+    <div class="row" style="margin:10px 0"><button type="button" class="btn sm ghost" style="width:auto;margin:0" data-act="mpYear" data-id="${y - 1}">‹</button><b style="font-size:20px">${y}</b><button type="button" class="btn sm ghost" style="width:auto;margin:0" data-act="mpYear" data-id="${y + 1}">›</button></div>
+    <div class="grid3" style="gap:8px">${names.map((n, i) => { const ym = `${y}-${String(i + 1).padStart(2, '0')}`; return `<button type="button" class="chip ${ym === cur ? 'on' : ''}" style="padding:14px 0;font-size:16px" data-act="setMonth" data-id="${ym}">${n}</button>`; }).join('')}</div>
+    <button type="button" class="btn alt" style="width:100%;margin-top:12px" data-act="setMonth" data-id="${Store.today().slice(0, 7)}">📅 Bulan ini</button>`);
+}
+
 /* ------------------------------- RENDER & EVENTS ------------------------------- */
 const views = { home: viewHome, schedule: viewSchedule, clients: viewClients, money: viewMoney };
 function render() {
@@ -796,27 +806,9 @@ document.addEventListener('click', e => {
     state.homeDetail = null;
     return render();
   }
-  if (a === 'pickMonth') {
-    const cur = state.month || Store.today().slice(0, 7);
-    const inp = document.createElement('input');
-    inp.type = 'month';
-    inp.value = cur;
-    inp.style.position = 'fixed';
-    inp.style.opacity = '0';
-    document.body.appendChild(inp);
-    inp.addEventListener('change', () => {
-      if (inp.value) {
-        state.month = inp.value;
-        state.monthLockUntil = Date.now() + 15000;
-        render();
-      }
-      inp.remove();
-    });
-    inp.addEventListener('blur', () => setTimeout(() => inp.remove(), 200));
-    if (typeof inp.showPicker === 'function') inp.showPicker();
-    else inp.click();
-    return;
-  }
+  if (a === 'pickMonth') return monthPicker();          // in-app picker (iOS has no <input type=month>)
+  if (a === 'mpYear') return monthPicker(+id);
+  if (a === 'setMonth') { state.month = id; state.homeDetail = null; closeSheet(); return render(); }
   if (a === 'money') { state.money = id; return render(); }
   if (a === 'newBooking') return bookingForm(null, 'confirmed');
   if (a === 'newQuote') return bookingForm(null, 'inquiry');
