@@ -10,7 +10,7 @@ const PAYCOL = { 'Unpaid': 'red', 'Deposit Paid': 'yellow', 'Fully Paid': 'green
 const fmtDate = d => new Date(d + 'T00:00').toLocaleDateString('en-MY', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const fmtTime = t => { const [h, m] = t.split(':'); return ((+h % 12) || 12) + ':' + m + (+h < 12 ? ' am' : ' pm'); };
 const waNum = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('60') ? d : '60' + d.replace(/^0/, ''); };
-const wa = p => 'https://wa.me/' + waNum(p);
+const wa = (p, text = '') => 'https://wa.me/' + waNum(p) + (text ? '?text=' + encodeURIComponent(text) : '');
 const gmap = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a || '');
 const waze = a => 'https://waze.com/ul?q=' + encodeURIComponent(a || '') + '&navigate=yes';
 const cmp = (a, b) => (a.date + a.start).localeCompare(b.date + b.start);
@@ -501,226 +501,357 @@ function convertForm(id) {
 }
 
 /* WhatsApp-ready text */
-function waText(b) {
+function waText(b, forceMode = null) {
   const c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings(), inv = !!b.invoiceNo;
-  const L = [`*${inv ? 'INVOICE ' + b.invoiceNo : 'QUOTATION'}* – ${s.name}`, '', `Hi ${c.parent} 😊`, inv ? 'Here is the invoice for the babysitting session:' : 'Here is the quote for the babysitting session:', '',
-    `📅 ${fmtDate(b.date)}`, `⏰ ${fmtTime(b.start)} – ${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)`, c.children ? `👶 ${c.children}` : null, '',
+  const isConfirmation = forceMode === 'confirmation' || (!inv && forceMode !== 'quote' && b.status !== 'inquiry');
+
+  let header = `*QUOTATION* – ${s.name}`;
+  let intro = 'Thank you for your interest in Babysitter by Ticer Hana. Below is the quote for your requested slot:';
+  let outro = 'Kindly let me know if you need any adjustments or have any queries. Thank you! 🙏';
+
+  if (inv) {
+    header = `*INVOICE ${b.invoiceNo}* – ${s.name}`;
+    intro = 'Here is the invoice for the babysitting session:';
+    outro = 'Thank you! 🙏';
+  } else if (isConfirmation) {
+    header = `*BOOKING CONFIRMATION* – ${s.name}`;
+    intro = 'Your babysitting slot has been confirmed. Here are your booking details:';
+    outro = 'Please let me know if there are any changes or questions ahead of the session. Thank you! 🙏';
+  }
+
+  const L = [
+    header,
+    '',
+    `Hi ${c.parent || 'there'} 😊`,
+    intro,
+    '',
+    `📅 ${fmtDate(b.date)}`,
+    `⏰ ${fmtTime(b.start)} – ${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)`,
+    c.children ? `👶 ${c.children}` : null,
+    '',
     `Babysitting (${b.rateType === 'hour' ? k.hours.toFixed(1) + ' hrs × ' + RM(b.rate) : 'per session'}): ${RM(k.base)}`,
-    +b.transport ? `Transport: ${RM(b.transport)}` : null, +b.overtime ? `Overtime: ${RM(b.overtime)}` : null, +b.holiday ? `Holiday surcharge: ${RM(b.holiday)}` : null, '',
-    `*Total: ${RM(k.total)}*`, k.paid > 0 ? `Paid / deposit: -${RM(k.paid)}` : null, k.paid > 0 ? `*Balance due: ${RM(k.balance)}*` : null, '',
-    `💳 ${s.bank} ${s.acc} (${s.accName})`, `DuitNow: ${s.duitnow}`, '', 'Terima kasih! 🙏'];
+    +b.transport ? `Transport: ${RM(b.transport)}` : null,
+    +b.overtime ? `Overtime: ${RM(b.overtime)}` : null,
+    +b.holiday ? `Holiday surcharge: ${RM(b.holiday)}` : null,
+    '',
+    `*Total: ${RM(k.total)}*`,
+    k.paid > 0 ? `Paid / deposit: -${RM(k.paid)}` : null,
+    k.paid > 0 ? `*Balance due: ${RM(k.balance)}*` : null,
+    '',
+    `💳 ${s.bank} ${s.acc} (${s.accName})`,
+    `DuitNow: ${s.duitnow}`,
+    '',
+    outro
+  ];
   return L.filter(x => x !== null).join('\n');
 }
 
-/* Printable invoice / quotation */
-function showInvoice(id) {
-  const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings(), inv = !!b.invoiceNo;
-  const rows = [[`Babysitting – ${fmtDate(b.date)}, ${fmtTime(b.start)}–${fmtTime(b.end)}<br><small>${b.rateType === 'hour' ? k.hours.toFixed(2) + ' hrs × ' + RM(b.rate) : 'Per session'}</small>`, k.base]];
-  if (+b.transport) rows.push(['Transport', b.transport]); if (+b.overtime) rows.push(['Overtime', b.overtime]); if (+b.holiday) rows.push(['Holiday surcharge', b.holiday]);
-  $('#inv').innerHTML = `<div class="paper"><div class="noprint btns"><button class="btn" data-act="doPrint">🖨 Print / Save PDF</button><button class="btn ghost" style="width:auto;margin:0" data-act="closeInv">Close</button></div>
-    <div class="row" style="align-items:flex-start;margin-top:14px"><div><h2>${esc(s.name)}</h2><div class="mut">${esc(s.phone)}</div></div>
-    <div class="r"><h2 style="color:var(--pri)">${inv ? 'INVOICE' : 'QUOTATION'}</h2><div>${inv ? esc(b.invoiceNo) : ''}</div><div class="mut">${fmtDate(inv ? b.invDate || b.date : Store.today())}</div></div></div>
-    <hr><b>Bill to</b><div>${esc(c.parent)}</div><div class="mut">${esc(c.address)}<br>${esc(c.phone)}</div>
-    <table>${rows.map(r => `<tr><td>${r[0]}</td><td>${RM(r[1])}</td></tr>`).join('')}
-    <tr class="tot"><td>Total</td><td>${RM(k.total)}</td></tr>${k.paid > 0 ? `<tr><td>Less: deposit / payment received</td><td>- ${RM(k.paid)}</td></tr>` : ''}
-    <tr class="tot"><td>Balance due</td><td style="color:${k.balance > 0 ? '#b42323' : '#1d7a46'}">${RM(k.balance)}</td></tr></table>
-    <div class="pay"><b>Payment details</b><br>Bank transfer: ${esc(s.bank)} · ${esc(s.acc)}<br>Account name: ${esc(s.accName)}<br>DuitNow: ${esc(s.duitnow)}</div>
-    <p class="mut ctr">Terima kasih! Thank you 💕</p></div>`;
-  $('#inv').classList.add('show'); $('#inv').scrollTop = 0;
+function collectBookingForm(form) {
+  const f = form.elements;
+  const data = num({
+    clientId: f.clientId.value,
+    date: f.date.value,
+    start: f.start.value,
+    end: f.end.value,
+    rateType: f.rateType.value,
+    rate: f.rate.value,
+    transport: f.transport.value,
+    overtime: f.overtime.value,
+    holiday: f.holiday.value,
+    deposit: f.deposit.value,
+    status: f.status.value,
+    notes: f.notes.value.trim()
+  }, ['rate', 'transport', 'overtime', 'holiday', 'deposit']);
+  if (form.dataset.id) data.id = form.dataset.id;
+  return data;
 }
 
-/* ---------------------------- SETTINGS ---------------------------- */
-function settingsSheet() {
-  const s = Store.settings(), f = (n, l) => `<label>${l}<input name="${n}" value="${esc(s[n])}"></label>`;
-  sheet(`<h2>Settings</h2><form data-form="settings">${f('name', 'Business / babysitter name')}${f('phone', 'Phone')}${f('bank', 'Bank')}${f('acc', 'Account number')}${f('accName', 'Account name')}${f('duitnow', 'DuitNow ID (phone / IC)')}${f('rate', 'Default hourly rate (RM)')}
-    <button class="btn" style="width:100%;margin-top:12px">Save details</button></form>
-    ${Store.cloud ? `<h3>Cloud sync</h3><div class="mut">Status: ${Store.sync.status()} · ${Store.sync.pending()} change(s) waiting</div>
-    <div class="btns"><button class="btn sm" data-act="syncNow">🔄 Sync now</button><button class="btn sm del" style="width:auto" data-act="logout">Log out</button></div>` : '<h3>Cloud sync</h3><div class="mut">Not configured – data stays on this phone only.</div>'}
-    <h3>Backup (extra safety copy – export now and then)</h3>
-    <div class="btns"><button class="btn sm" data-act="expJSON">⬇️ Export JSON</button><button class="btn sm alt" data-act="expCSV">⬇️ Export CSV</button><button class="btn sm ok" data-act="impJSON">⬆️ Import JSON</button></div>
-    <h3>Data</h3><div class="btns"><button class="btn sm ghost" style="width:auto" data-act="loadSample">Reload sample data</button><button class="btn sm del" style="width:auto" data-act="wipe">Erase all</button></div>`);
-}
-
-/* ---------------------- render + event wiring ---------------------- */
-function render() {
-  const nowMs = Date.now();
-  if (nowMs < (state.monthLockUntil || 0)) {
-    clearTimeout(render._retry);
-    render._retry = setTimeout(render, (state.monthLockUntil - nowMs) + 50);
-    return;
+function saveBookingFromForm(form, options = {}) {
+  const data = collectBookingForm(form);
+  if (!data.clientId || data.clientId === '__new__') {
+    toast('Please select a client');
+    return null;
   }
-  $('#view').innerHTML = ({ home: viewHome, schedule: viewSchedule, clients: viewClients, money: viewMoney })[state.tab]();
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.id === state.tab));
-  window.scrollTo(0, 0);
-}
-function updTotals() {                                   // live hours/total preview inside forms
-  const f = $('#sheet form'); if (!f || !['booking', 'invoice'].includes(f.dataset.form)) return;
-  const dObj = Object.fromEntries(new FormData(f));
-  if (f.dataset.form === 'booking' && $('#availWrap')) {
-    $('#availWrap').innerHTML = renderAvailabilityBox(dObj.date || Store.today(), dObj.start || '', dObj.end || '', f.dataset.id || '');
+  if (!data.date || !data.start || !data.end) {
+    toast('Please fill in date and time');
+    return null;
   }
-  const b = { ...(f.dataset.id ? Store.booking(f.dataset.id) : {}), ...dObj }, k = Store.calc(b);
-  if ($('#hrs')) $('#hrs').textContent = `⏱ ${k.hours.toFixed(2)} hours`;
-  if ($('#tot')) $('#tot').innerHTML = `Total <b>${RM(k.total)}</b> · Balance <b>${RM(k.balance)}</b>`;
-}
-const refresh = () => { render(); };
-const ask = m => confirm(m);
-
-const saveBookingFromForm = f => {
-  const raw = Object.fromEntries(new FormData(f));
-  const id = f.dataset.id;
-  const saved = Store.saveBooking({
-    ...(id ? Store.booking(id) : {}),
-    ...num(raw, ['rate', 'transport', 'overtime', 'holiday', 'deposit'])
-  });
-  closeSheet();
-  refresh();
+  if (options.forceStatus) data.status = options.forceStatus;
+  const saved = Store.saveBooking(data);
+  if (options.close !== false) closeSheet();
+  render();
+  toast(options.toastMsg || (form.dataset.id ? 'Updated' : 'Saved'));
   return saved;
-};
+}
 
-const actions = {
-  tab: id => { state.tab = id; if (id !== 'home') state.homeDetail = null; render(); },
-  sched: id => {
-    state.sched = id;
-    if (id === 'calendar') {
-      state.calDate = state.calDate || Store.today();
-      state.calMonth = state.calDate.slice(0, 7);
-    }
-    render();
-  },
-  money: id => { state.money = id; render(); },
-  pickCalDate: ds => {
-    state.calDate = ds;
-    state.calMonth = ds.slice(0, 7);
-    render();
-  },
-  calPrev: () => {
-    state.calMonth = shiftYm(state.calMonth, -1);
-    state.calDate = `${state.calMonth}-01`;
-    render();
-  },
-  calNext: () => {
-    state.calMonth = shiftYm(state.calMonth, 1);
-    state.calDate = `${state.calMonth}-01`;
-    render();
-  },
-  calToday: () => {
-    const t = Store.today();
-    state.calDate = t;
-    state.calMonth = t.slice(0, 7);
-    render();
-  },
-  pickMonth: () => {
-    const now = Store.now(), all = Store.bookings();
-    const curYm = state.month || now.slice(0, 7);
-    const months = [...new Set([now.slice(0, 7), curYm, ...all.map(b => b.date.slice(0, 7)).filter(Boolean)])].sort().reverse();
-    const btns = months.map(m => {
-      const [yy, mm] = m.split('-');
-      const lbl = new Date(+yy, +mm - 1, 1).toLocaleDateString('en-MY', { month: 'long', year: 'numeric' });
-      return `<button type="button" class="btn ${m === curYm ? '' : 'ghost'}" style="width:100%;margin-bottom:8px" data-act="setMonth" data-id="${m}">${lbl} (${m})</button>`;
-    }).join('');
-    sheet(`<h2>Select month</h2>${btns}`);
-  },
-  setMonth: ym => {
-    state.month = ym;
-    state.monthLockUntil = 0;
-    closeSheet();
-    render();
-  },
-  homeDetail: id => { state.homeDetail = id; render(); },
-  backHome: () => { state.homeDetail = null; render(); },
-  close: closeSheet, backdrop: (id, el, e) => { if (e.target === el) closeSheet(); },
-  newBooking: () => bookingForm(), newQuote: () => bookingForm(null, 'inquiry'),
-  newBookingFor: id => { bookingForm(); $('#sheet select[name=clientId]').value = id; },
-  editBooking: id => bookingForm(id),
-  delBooking: id => { if (ask('Delete this booking?')) { Store.delBooking(id); closeSheet(); refresh(); } },
-  newClient: () => clientForm(), editClient: id => clientForm(id), viewClient: id => clientProfile(id),
-  delClient: id => { if (ask('Delete this client and all their bookings?')) { Store.delClient(id); closeSheet(); refresh(); } },
-  convert: id => convertForm(id), showInv: id => showInvoice(id), closeInv: () => $('#inv').classList.remove('show'), doPrint: () => window.print(),
-  copyWA: id => copy(waText(Store.booking(id))),
-  pay: id => { const b = Store.booking(id); b.fullyPaid = !b.fullyPaid; Store.saveBooking(b); refresh(); toast(b.fullyPaid ? 'Marked fully paid ✅' : 'Payment undone'); },
-  saveShareWA: (id, el) => {
-    const f = el.closest('form');
-    if (!f || !f.reportValidity()) return;
-    const b = saveBookingFromForm(f);
-    const c = Store.client(b.clientId) || {};
-    const txt = waText(b);
-    if (waNum(c.phone)) {
-      window.open(`${wa(c.phone)}?text=${encodeURIComponent(txt)}`, '_blank', 'noopener');
-      toast('Saved & opening WhatsApp ✅');
-    } else {
-      copy(txt);
-      toast("Saved – no client phone, text copied ✅");
-    }
-  },
-  settings: settingsSheet,
-  syncNow: async () => { toast('Syncing…'); try { await Store.sync.now(); refresh(); toast('Synced ✅'); } catch (e) { toast('Sync failed – will retry'); } },
-  logout: async () => { if (await Store.auth.logout()) { closeSheet(); document.body.classList.add('locked'); render(); } },
-  expJSON: () => download(`babysitter-backup-${Store.today()}.json`, Store.exportJSON(), 'application/json'),
-  expCSV: () => download(`babysitter-bookings-${Store.today()}.csv`, Store.exportCSV(), 'text/csv'),
-  impJSON: () => $('#importFile').click(),
-  loadSample: () => { if (ask('Replace everything with sample data?')) { Store.loadSample(); closeSheet(); refresh(); } },
-  wipe: () => { if (ask('Erase ALL clients and bookings? Export a backup first!')) { Store.wipe(); closeSheet(); refresh(); } },
-};
+/* Printable / saveable invoice */
+function invoiceView(id) {
+  const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings();
+  sheet(`<div id="inv"><div class="row"><div><h2 style="margin:0">${esc(s.name)}</h2><div class="mut">${esc(s.phone)}</div></div>
+    <div style="text-align:right"><b>${esc(b.invoiceNo)}</b><div class="mut">Issued ${fmtDate(b.invDate || b.date)}</div></div></div>
+    <div class="card" style="margin-top:10px"><b>Bill to: ${esc(c.parent)}</b><div class="mut">${esc(c.address || '')}</div>${c.children ? `<div class="mut">Child(ren): ${esc(c.children)}</div>` : ''}</div>
+    <table class="tbl"><thead><tr><th>Item</th><th class="num">Amount</th></tr></thead><tbody>
+    <tr><td>Babysitting · ${fmtDate(b.date)} (${fmtTime(b.start)}–${fmtTime(b.end)}, ${k.hours.toFixed(1)} hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'session'})</td><td class="num">${RM(k.base)}</td></tr>
+    ${+b.transport ? `<tr><td>Transport</td><td class="num">${RM(b.transport)}</td></tr>` : ''}
+    ${+b.overtime ? `<tr><td>Overtime</td><td class="num">${RM(b.overtime)}</td></tr>` : ''}
+    ${+b.holiday ? `<tr><td>Holiday surcharge</td><td class="num">${RM(b.holiday)}</td></tr>` : ''}
+    <tr><td><b>Total</b></td><td class="num"><b>${RM(k.total)}</b></td></tr>
+    ${k.paid > 0 ? `<tr><td>Deposit / payment received</td><td class="num">-${RM(k.paid)}</td></tr>` : ''}
+    <tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr></tbody></table>
+    <div class="card"><b>Payment details</b><div>${esc(s.bank)} · ${esc(s.acc)} (${esc(s.accName)})</div><div>DuitNow: ${esc(s.duitnow)}</div></div></div>
+    <div class="btns big"><button class="btn" data-act="print">🖨 Print / Save PDF</button><button class="btn alt" data-act="copyWA" data-id="${b.id}">📋 Copy WhatsApp</button></div>`);
+}
 
-const forms = {
-  booking: (d, id, f) => {
-    if (d.clientId === '__new__') {
-      state.pendingBookingDraft = { id: id || null, status: d.status || (id ? undefined : 'confirmed'), data: d };
-      return clientForm();
-    }
-    if (f) {
-      saveBookingFromForm(f);
-      toast('Saved ✅');
-    } else {
-      Store.saveBooking({ ...(id ? Store.booking(id) : {}), ...num(d, ['rate', 'transport', 'overtime', 'holiday', 'deposit']) });
-      closeSheet();
-      refresh();
-      toast('Saved ✅');
-    }
-  },
-  client: (d, id) => {
-    const savedClient = Store.saveClient({ ...(id ? Store.client(id) : {}), ...d });
-    if (state.pendingBookingDraft && savedClient && savedClient.id) {
-      const draft = state.pendingBookingDraft;
-      state.pendingBookingDraft = null;
-      refresh();
-      toast('Client added ✅');
-      return bookingForm(draft.id, draft.status, { ...draft.data, clientId: savedClient.id });
-    }
-    closeSheet();
-    refresh();
-    toast('Saved ✅');
-  },
-  invoice: (d, id) => { const b = Store.booking(id); Store.saveBooking({ ...b, end: d.end, overtime: +d.overtime || 0, status: 'completed', invoiceNo: b.invoiceNo || Store.nextInvNo(), invDate: b.invDate || Store.today() }); closeSheet(); state.tab = 'money'; refresh(); toast('Invoice created 🧾'); },
-  settings: d => { Store.saveSettings({ ...d, rate: +d.rate || 20 }); toast('Details saved ✅'); },
-};
+/* ------------------------------ SETTINGS ------------------------------ */
+function settingsSheet() {
+  const s = Store.settings(), f = (n, l, t = 'text', ph = '') => `<label>${l}<input type="${t}" name="${n}" value="${esc(s[n])}" placeholder="${ph}"></label>`;
+  sheet(`<h2>Settings</h2><form data-form="settings">
+    ${f('name', 'Business / babysitter name')}${f('phone', 'Your WhatsApp / phone', 'tel', '012-345 6789')}${f('rate', 'Default hourly rate (RM)', 'number')}
+    ${f('bank', 'Bank name', 'text', 'Maybank')}${f('acc', 'Account number')}${f('accName', 'Account holder name')}${f('duitnow', 'DuitNow ID / mobile')}
+    <button class="btn" style="width:100%;margin-top:12px">Save settings</button></form>
+    <h3>Backup &amp; data</h3>
+    <div class="btns"><button class="btn sm alt" data-act="expJson">⬇️ Export JSON</button><button class="btn sm alt" data-act="expCsv">⬇️ Export CSV</button><button class="btn sm alt" data-act="impJson">⬆️ Import JSON</button></div>
+    <div class="btns"><button class="btn sm ghost" data-act="sample">🔄 Reload sample data</button><button class="btn sm del" data-act="wipe">🗑 Erase all data</button></div>
+    ${Store.cloud ? `<button class="btn sm del" style="width:100%;margin-top:10px" data-act="logout">🚪 Log out (clears local cache)</button>` : ''}`);
+}
+
+/* ------------------------------- RENDER & EVENTS ------------------------------- */
+const views = { home: viewHome, schedule: viewSchedule, clients: viewClients, money: viewMoney };
+function render() {
+  $('#app').innerHTML = views[state.tab]();
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
+}
+
+function updTotals() {
+  const f = document.querySelector('#sheet form'); if (!f || !f.start || !f.end) return;
+  const k = Store.calc({ start: f.start.value, end: f.end.value, rateType: f.rateType ? f.rateType.value : 'hour', rate: f.rate ? f.rate.value : 0, transport: f.transport ? f.transport.value : 0, overtime: f.overtime ? f.overtime.value : 0, holiday: f.holiday ? f.holiday.value : 0, deposit: f.deposit ? f.deposit.value : 0 });
+  if ($('#hrs')) $('#hrs').textContent = `${k.hours.toFixed(2)} hours`;
+  if ($('#tot')) $('#tot').innerHTML = `Total <b>${RM(k.total)}</b> · Balance <b>${RM(k.balance)}</b> <span class="badge ${PAYCOL[k.pay]}">${k.pay}</span>`;
+}
 
 document.addEventListener('click', e => {
-  if (e.target.closest('a')) return;                      // let real links (WhatsApp/Maps) open normally
-  const el = e.target.closest('[data-act]'); if (el && actions[el.dataset.act]) actions[el.dataset.act](el.dataset.id, el, e);
-});
-document.addEventListener('change', e => {
-  const sel = e.target.closest('#sheet form[data-form="booking"] select[name="clientId"]');
-  if (sel && sel.value === '__new__') {
-    const f = sel.closest('form');
-    const d = Object.fromEntries(new FormData(f));
-    state.pendingBookingDraft = { id: f.dataset.id || null, status: d.status || (f.dataset.id ? undefined : 'confirmed'), data: d };
-    clientForm();
+  const t = e.target.closest('[data-tab],[data-act]'); if (!t) return;
+  if (t.dataset.tab) {
+    state.tab = t.dataset.tab;
+    if (state.tab !== 'home') state.homeDetail = null;
+    if (state.tab === 'schedule' && !state.calDate) state.calDate = Store.today();
+    return render();
+  }
+  const a = t.dataset.act, id = t.dataset.id;
+  if (a === 'close') return closeSheet();
+  if (a === 'settings') return settingsSheet();
+  if (a === 'sched') {
+    state.sched = id;
+    if (id === 'calendar' && !state.calDate) state.calDate = Store.today();
+    return render();
+  }
+  if (a === 'pickCalDate') {
+    state.calDate = id;
+    if (id) state.calMonth = id.slice(0, 7);
+    return render();
+  }
+  if (a === 'calPrev') {
+    const curYm = state.calMonth || (state.calDate ? state.calDate.slice(0, 7) : Store.today().slice(0, 7));
+    const nextYm = shiftYm(curYm, -1);
+    state.calMonth = nextYm;
+    state.calDate = `${nextYm}-01`;
+    return render();
+  }
+  if (a === 'calNext') {
+    const curYm = state.calMonth || (state.calDate ? state.calDate.slice(0, 7) : Store.today().slice(0, 7));
+    const nextYm = shiftYm(curYm, 1);
+    state.calMonth = nextYm;
+    state.calDate = `${nextYm}-01`;
+    return render();
+  }
+  if (a === 'calToday') {
+    const td = Store.today();
+    state.calDate = td;
+    state.calMonth = td.slice(0, 7);
+    return render();
+  }
+  if (a === 'homeDetail') {
+    state.homeDetail = id;
+    return render();
+  }
+  if (a === 'backHome') {
+    state.homeDetail = null;
+    return render();
+  }
+  if (a === 'pickMonth') {
+    const cur = state.month || Store.today().slice(0, 7);
+    const inp = document.createElement('input');
+    inp.type = 'month';
+    inp.value = cur;
+    inp.style.position = 'fixed';
+    inp.style.opacity = '0';
+    document.body.appendChild(inp);
+    inp.addEventListener('change', () => {
+      if (inp.value) {
+        state.month = inp.value;
+        state.monthLockUntil = Date.now() + 15000;
+        render();
+      }
+      inp.remove();
+    });
+    inp.addEventListener('blur', () => setTimeout(() => inp.remove(), 200));
+    if (typeof inp.showPicker === 'function') inp.showPicker();
+    else inp.click();
     return;
   }
-  if (e.target.closest('#sheet form[data-form="booking"]')) updTotals();
-});
-document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; forms[f.dataset.form]?.(Object.fromEntries(new FormData(f)), f.dataset.id, f); });
-document.addEventListener('input', e => {
-  if (e.target.id === 'q') { state.q = e.target.value; $('#list').innerHTML = clientList(); }
-  else if (e.target.closest('form')) updTotals();
-});
-$('#importFile').addEventListener('change', e => {
-  const file = e.target.files[0]; if (!file) return; const r = new FileReader();
-  r.onload = () => { try { if (ask('Replace current data with this backup?')) { Store.importJSON(r.result); closeSheet(); refresh(); toast('Backup imported ✅'); } } catch (err) { alert('Import failed: ' + err.message); } e.target.value = ''; };
-  r.readAsText(file);
+  if (a === 'money') { state.money = id; return render(); }
+  if (a === 'newBooking') return bookingForm(null, 'confirmed');
+  if (a === 'newQuote') return bookingForm(null, 'inquiry');
+  if (a === 'editBooking') return bookingForm(id);
+  if (a === 'newBookingFor') { closeSheet(); state.tab = 'schedule'; render(); return bookingForm(null, 'confirmed', { clientId: id }); }
+  if (a === 'saveShareWA') {
+    const form = $('#sheet form[data-form="booking"]');
+    if (!form) return;
+    const isNew = !form.dataset.id;
+    const forceStatus = isNew && form.elements.status && form.elements.status.value === 'inquiry'
+      ? 'inquiry'
+      : (isNew ? 'confirmed' : null);
+    const saved = saveBookingFromForm(form, {
+      forceStatus,
+      toastMsg: forceStatus === 'confirmed' ? 'Booking saved & confirmed' : 'Saved'
+    });
+    if (!saved) return;
+    const c = Store.client(saved.clientId) || {};
+    const mode = saved.status === 'inquiry' ? 'quote' : 'confirmation';
+    const msg = waText(saved, mode);
+    copy(msg);
+    if (c.phone) window.open(wa(c.phone, msg), '_blank', 'noopener');
+    return;
+  }
+  if (a === 'delBooking') { if (confirm('Delete this booking?')) { Store.delBooking(id); closeSheet(); render(); toast('Deleted'); } }
+  if (a === 'newClient') return clientForm();
+  if (a === 'viewClient') return clientProfile(id);
+  if (a === 'editClient') return clientForm(id);
+  if (a === 'delClient') { if (confirm('Delete this client and all their bookings?')) { Store.delClient(id); closeSheet(); render(); toast('Client deleted'); } }
+  if (a === 'convert') return convertForm(id);
+  if (a === 'pay') { const b = Store.booking(id); b.fullyPaid = !b.fullyPaid; Store.saveBooking(b); render(); toast(b.fullyPaid ? 'Marked fully paid' : 'Marked unpaid'); }
+  if (a === 'showInv') return invoiceView(id);
+  if (a === 'copyWA') {
+    const b = Store.booking(id);
+    copy(waText(b, b.status === 'inquiry' ? 'quote' : null));
+  }
+  if (a === 'print') window.print();
+  if (a === 'expJson') download(`babysitter-backup-${Store.today()}.json`, Store.exportJSON(), 'application/json');
+  if (a === 'expCsv') download(`babysitter-bookings-${Store.today()}.csv`, Store.exportCSV(), 'text/csv');
+  if (a === 'impJson') {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
+    i.onchange = () => { const r = new FileReader(); r.onload = () => { try { Store.importJSON(r.result); closeSheet(); render(); toast('Imported & synced'); } catch (err) { toast(err.message); } }; r.readAsText(i.files[0]); };
+    i.click();
+  }
+  if (a === 'sample') { if (confirm('Replace current data with sample data?')) { Store.loadSample(); closeSheet(); render(); toast('Sample loaded'); } }
+  if (a === 'wipe') { if (confirm('Erase ALL bookings and clients?')) { Store.wipe(); closeSheet(); render(); toast('Erased'); } }
+  if (a === 'logout') { if (confirm('Log out and clear local data on this device?')) { Store.auth.logout().then(ok => { if (ok) { closeSheet(); showLogin(); } }); } }
 });
 
-if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
-render();
+document.addEventListener('input', e => {
+  if (e.target.id === 'q') { state.q = e.target.value; $('#list').innerHTML = clientList(); }
+  if (e.target.closest('#sheet form')) {
+    updTotals();
+    const form = e.target.closest('#sheet form[data-form="booking"]');
+    if (form && (e.target.name === 'date' || e.target.name === 'start' || e.target.name === 'end') && $('#availWrap')) {
+      $('#availWrap').innerHTML = renderAvailabilityBox(
+        form.date.value || Store.today(),
+        form.start.value || '',
+        form.end.value || '',
+        form.dataset.id || ''
+      );
+    }
+  }
+});
+
+document.addEventListener('change', e => {
+  const form = e.target.closest('#sheet form[data-form="booking"]');
+  if (!form) return;
+  if (e.target.name === 'clientId' && e.target.value === '__new__') {
+    state.pendingBookingDraft = {
+      id: form.dataset.id || null,
+      status: form.status ? form.status.value : 'confirmed',
+      data: collectBookingForm(form)
+    };
+    return clientForm();
+  }
+  if (e.target.name === 'date' || e.target.name === 'start' || e.target.name === 'end') {
+    updTotals();
+    if ($('#availWrap')) {
+      $('#availWrap').innerHTML = renderAvailabilityBox(
+        form.date.value || Store.today(),
+        form.start.value || '',
+        form.end.value || '',
+        form.dataset.id || ''
+      );
+    }
+  }
+});
+
+document.addEventListener('submit', e => {
+  const f = e.target; if (!f.dataset.form) return; e.preventDefault();
+  if (f.dataset.form === 'booking') {
+    if (!saveBookingFromForm(f)) return;
+  } else if (f.dataset.form === 'client') {
+    const o = {}; new FormData(f).forEach((v, k) => o[k] = v.trim()); if (f.dataset.id) o.id = f.dataset.id;
+    const saved = Store.saveClient(o);
+    const pending = state.pendingBookingDraft;
+    state.pendingBookingDraft = null;
+    if (pending) {
+      const nextDraft = { ...(pending.data || {}), clientId: saved.id };
+      render();
+      bookingForm(pending.id, pending.status, nextDraft);
+      toast('Client saved');
+      return;
+    }
+    closeSheet(); render(); toast('Saved');
+  } else if (f.dataset.form === 'invoice') {
+    const b = Store.booking(f.dataset.id); b.end = f.end.value; b.overtime = +f.overtime.value || 0;
+    if (!b.invoiceNo) b.invoiceNo = Store.nextInvNo(); if (!b.invDate) b.invDate = Store.today();
+    b.status = 'completed'; Store.saveBooking(b); closeSheet(); render(); toast('Invoice ' + b.invoiceNo);
+  } else if (f.dataset.form === 'settings') {
+    const s = {}; new FormData(f).forEach((v, k) => s[k] = k === 'rate' ? +v || 20 : v.trim());
+    Store.saveSettings(s); closeSheet(); render(); toast('Settings saved');
+  }
+});
+
+/* ---------------- AUTH & CLOUD SYNC WIRING ---------------- */
+function setSyncBadge(st, n) {
+  const el = $('#sync'); if (!el) return;
+  const map = { local: ['Local only', ''], synced: ['Synced', 'ok'], syncing: ['Syncing…', 'warn'], offline: [n ? `Offline (${n})` : 'Offline', 'warn'], error: ['Sync error', 'err'] };
+  const [txt, cls] = map[st] || ['Offline', 'warn'];
+  el.textContent = txt; el.className = 'sync ' + cls;
+}
+function showLogin(msg = '') {
+  $('#loginErr').textContent = msg;
+  $('#login').classList.add('show');
+  setTimeout(() => $('#lEmail')?.focus(), 50);
+}
+function hideLogin() { $('#login').classList.remove('show'); }
+
+$('#loginForm')?.addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('#lBtn'), email = $('#lEmail').value.trim(), pass = $('#lPass').value;
+  btn.disabled = true; $('#loginErr').textContent = '';
+  try { await Store.auth.login(email, pass); hideLogin(); render(); toast('Signed in & synced'); }
+  catch (err) { $('#loginErr').textContent = err.message || 'Sign-in failed'; }
+  finally { btn.disabled = false; }
+});
+
+Store.on('status', setSyncBadge);
+Store.on('change', () => {
+  if (state.monthLockUntil && Date.now() < state.monthLockUntil) {
+    const curYm = Store.today().slice(0, 7);
+    if (state.month === curYm) state.month = Store.today().slice(0, 7);
+  }
+  if (!document.querySelector('#sheet.show')) render();
+});
+Store.on('signedout', () => { render(); showLogin('Session expired – please sign in again.'); });
+
+(async () => {
+  render();
+  setSyncBadge(Store.sync.status(), Store.sync.pending());
+  const mode = await Store.auth.init();
+  if (mode === 'out') showLogin();
+  else render();
+})();
