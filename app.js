@@ -41,6 +41,21 @@ const state = {
 const head = (t, sub = '') => `<div class="hd"><div><h1>${t}</h1><p>${sub}</p></div><button class="ic" data-act="settings" aria-label="Settings">⚙️</button></div>`;
 const chips = (items, cur, act) => `<div class="chips">${items.map(([k, l]) => `<button class="chip ${k === cur ? 'on' : ''}" data-act="${act}" data-id="${k}">${l}</button>`).join('')}</div>`;
 
+/* styles for quote -> booking -> invoice -> paid flow */
+document.head.insertAdjacentHTML('beforeend', `<style>
+.steps{display:flex;gap:4px;margin:10px 0 6px}
+.steps span{flex:1;text-align:center;font-size:11px;font-weight:600;padding:6px 0;border-radius:99px;background:#f3eefb;color:var(--mut);transition:background .2s,color .2s}
+.steps .done{background:#dff5e8;color:#1d7a46}.steps .on{background:var(--pri);color:#fff}
+.qlist{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;-webkit-overflow-scrolling:touch}
+.qcard{flex:0 0 auto;min-width:170px;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;color:var(--ink);font-size:13px}
+.qcard b{font-size:14px}.qcard span{color:var(--mut)}.qcard .tot{color:var(--pri);font-weight:700}
+.qbanner{background:#fff3bf;color:#8a6d00;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between}
+.qbanner.ok{background:#dff5e8;color:#1d7a46;justify-content:flex-start}
+.sec{margin:18px 0 8px}.sec h3{margin:0}
+.btn.mini{background:#f3eefb;color:var(--pri);padding:8px 12px;font-size:13px;min-height:36px;width:auto;margin:0}
+.flowhint{font-size:13px;color:var(--mut);margin:0 0 12px}
+</style>`);
+
 /* ---------------------- availability helpers ---------------------- */
 const toMins = t => {
   if (!t || !t.includes(':')) return null;
@@ -426,7 +441,17 @@ function bookingForm(id, status, draftOverride = null) {
   if (!b.clientId || b.clientId === '__new__') b.clientId = cs[0].id;
   const sel = (n, opts, v) => `<select name="${n}">${opts.map(([k, l]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const clientOpts = [...cs.map(c => [c.id, c.parent]), ['__new__', '＋ New client']];
-  sheet(`<h2>${id ? 'Edit booking' : b.status === 'inquiry' ? 'New quote' : 'New booking'}</h2>
+  const quotes = Store.bookings().filter(q => q.status === 'inquiry').sort(cmp);
+  const fromQuote = !!id && base.status === 'inquiry' && b.status !== 'inquiry';
+  const picker = (!id && b.status !== 'inquiry' && quotes.length) ? `<div class="mut" style="margin:6px 0">📋 Dah hantar quote? Pilih untuk isi semua butiran automatik:</div>
+    <div class="qlist">${quotes.map(q => { const qc = Store.client(q.clientId) || { parent: '(deleted)' }; return `<button type="button" class="qcard" data-act="useQuote" data-id="${q.id}"><b>${esc(qc.parent)}</b><span>${fmtDate(q.date)}</span><span>${fmtTime(q.start)}–${fmtTime(q.end)}</span><span class="tot">${RM(Store.calc(q).total)}</span></button>`; }).join('')}</div>` : '';
+  const banner = (id && base.status === 'inquiry')
+    ? (b.status === 'inquiry'
+      ? `<div class="qbanner"><span>📋 Ini masih quote. Dah confirm dengan client?</span><button type="button" class="btn sm" style="width:auto" data-act="setConfirmed">✅ Confirm</button></div>`
+      : `<div class="qbanner ok">✅ Booking dari quote – butiran dah diisi. Semak, tambah deposit kalau ada, lepas tu tekan Save.</div>`)
+    : '';
+  const title = fromQuote ? 'Confirm booking' : id ? 'Edit booking' : b.status === 'inquiry' ? 'New quote' : 'New booking';
+  sheet(`<h2>${title}</h2>${picker}${banner}
   <form data-form="booking" data-id="${id || ''}">
     <label>Client ${sel('clientId', clientOpts, b.clientId)}</label>
     <label>Date <input type="date" name="date" value="${b.date}" required></label>
@@ -477,23 +502,57 @@ function clientProfile(id) {
     <h3>Booking history (${hist.length})</h3>${hist.map(bCard).join('') || '<div class="card empty">No bookings yet</div>'}`);
 }
 
-/* ------------------------------ MONEY ------------------------------ */
-const moneyCard = b => {
-  const c = Store.client(b.clientId) || { parent: '(deleted)' }, k = Store.calc(b), inv = !!b.invoiceNo;
-  return `<div class="card"><div class="row"><b>${esc(c.parent)}</b><span class="badge ${inv ? PAYCOL[k.pay] : 'lav'}">${inv ? k.pay : 'Quote'}</span></div>
-    <div class="mut">${inv ? esc(b.invoiceNo) : 'Quote'} · ${fmtDate(b.date)}</div>
-    <div class="row"><span>Total</span><b>${RM(k.total)}</b></div><div class="row mut"><span>Received ${RM(k.paid)}</span><span>Balance ${RM(k.balance)}</span></div>
-    <div class="btns">${inv
-      ? `<button class="btn sm" data-act="showInv" data-id="${b.id}">🧾 View PDF</button><button class="btn sm ok" data-act="sharePdf" data-id="${b.id}">📤 Share PDF</button>`
-      : `<button class="btn sm" data-act="convert" data-id="${b.id}">➡️ Convert to Invoice</button><button class="btn sm ghost" style="width:auto;margin:0" data-act="showInv" data-id="${b.id}">🧾 Quote PDF</button>`}
-    <button class="btn sm alt" data-act="copyWA" data-id="${b.id}">📋 Copy WhatsApp</button>
-    ${inv ? `<button class="btn sm ghost" style="width:auto;margin:0" data-act="pay" data-id="${b.id}">${b.fullyPaid ? '↩ Undo paid' : '✓ Mark fully paid'}</button>` : ''}</div></div>`;
+/* ------------------------------ MONEY ------------------------------
+   One record moves through 4 stages:  Quote -> Booked -> Invoice -> Paid        */
+const STAGES = ['quote', 'booked', 'unpaid', 'paid'];
+const stageOf = b => {
+  if (b.invoiceNo) { const k = Store.calc(b); return k.total > 0 && k.balance <= 0 ? 'paid' : 'unpaid'; }
+  return b.status === 'inquiry' ? 'quote' : 'booked';
 };
+const isReady = b => !b.invoiceNo && b.status !== 'inquiry' && (b.status === 'completed' || b.date + ' ' + b.end <= Store.now());
+
+const moneyCard = b => {
+  const c = Store.client(b.clientId) || { parent: '(deleted)' }, k = Store.calc(b), st = stageOf(b), idx = STAGES.indexOf(st), ready = isReady(b);
+  const badge = st === 'quote' ? ['Quote', 'lav'] : st === 'booked' ? (ready ? ['Ready to invoice', 'yellow'] : ['Booked', 'blue']) : [k.pay, PAYCOL[k.pay]];
+  const steps = ['Quote', 'Booked', 'Invoice', 'Paid'].map((l, i) => { const done = i < idx || st === 'paid'; return `<span class="${done ? 'done' : i === idx ? 'on' : ''}">${done ? '✓ ' : ''}${l}</span>`; }).join('');
+  const main = {
+    quote: `<button class="btn sm" data-act="confirmQuote" data-id="${b.id}">✅ Confirm booking</button>`,
+    booked: `<button class="btn sm" data-act="convert" data-id="${b.id}">🧾 Create invoice</button>`,
+    unpaid: `<button class="btn sm ok" data-act="pay" data-id="${b.id}">✓ Mark fully paid</button>`,
+    paid: `<button class="btn sm" data-act="showInv" data-id="${b.id}">🧾 View PDF</button>`
+  }[st];
+  const more = [
+    `<button class="btn sm mini" data-act="editBooking" data-id="${b.id}">✏️ Edit</button>`,
+    st === 'quote' || st === 'booked' ? `<button class="btn sm mini" data-act="showInv" data-id="${b.id}">📄 Quote PDF</button>` : `<button class="btn sm mini" data-act="sharePdf" data-id="${b.id}">📤 Share PDF</button>`,
+    `<button class="btn sm mini" data-act="copyWA" data-id="${b.id}">📋 WhatsApp</button>`,
+    st === 'unpaid' ? `<button class="btn sm mini" data-act="remind" data-id="${b.id}">🔔 Remind</button>` : '',
+    st === 'paid' ? `<button class="btn sm mini" data-act="pay" data-id="${b.id}">↩ Undo paid</button>` : ''
+  ].join('');
+  return `<div class="card"><div class="row"><b>${esc(c.parent)}</b><span class="badge ${badge[1]}">${badge[0]}</span></div>
+    <div class="mut">${b.invoiceNo ? esc(b.invoiceNo) + ' · ' : ''}${fmtDate(b.date)} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)</div>
+    <div class="steps">${steps}</div>
+    <div class="row"><span>Total</span><b>${RM(k.total)}</b></div>
+    ${st === 'unpaid' || st === 'paid' ? `<div class="row mut"><span>Received ${RM(k.paid)}</span><span>Balance ${RM(k.balance)}</span></div>` : (k.paid > 0 ? `<div class="row mut"><span>Deposit ${RM(k.paid)}</span><span></span></div>` : '')}
+    <div class="btns" style="align-items:center">${main}${more}</div></div>`;
+};
+
 function viewMoney() {
-  let L = Store.bookings().filter(b => b.status !== 'cancelled').sort(cmp).reverse(); const f = state.money, k = b => Store.calc(b);
-  const outstanding = L.filter(b => b.invoiceNo).reduce((s, b) => s + k(b).balance, 0);
-  if (f === 'quotes') L = L.filter(b => !b.invoiceNo); if (f === 'unpaid') L = L.filter(b => b.invoiceNo && k(b).balance > 0); if (f === 'paid') L = L.filter(b => b.invoiceNo && k(b).balance <= 0);
-  return head('Money', 'Outstanding: ' + RM(outstanding)) + chips([['all', 'All'], ['quotes', 'Quotes'], ['unpaid', 'Unpaid'], ['paid', 'Paid']], f, 'money') + (L.map(moneyCard).join('') || '<div class="card empty">Nothing here</div>');
+  const all = Store.bookings().filter(b => b.status !== 'cancelled'), by = s => all.filter(b => stageOf(b) === s);
+  const asc = a => [...a].sort(cmp), desc = a => [...a].sort(cmp).reverse();
+  const G = { quotes: ['📋 Quotes – tunggu client confirm', asc(by('quote'))], booked: ['📅 Booked – sesi akan datang / siap', asc(by('booked'))], unpaid: ['🧾 Invoice – belum bayar', desc(by('unpaid'))], paid: ['✅ Paid', desc(by('paid'))] };
+  const outstanding = G.unpaid[1].reduce((sum, b) => sum + Store.calc(b).balance, 0);
+  const quoteTotal = G.quotes[1].reduce((sum, b) => sum + Store.calc(b).total, 0);
+  const toInvoice = G.booked[1].filter(isReady).length;
+  const f = state.money, cnt = k => G[k][1].length;
+  const stat = (k, l, v, sub) => `<div class="stat tap" data-act="money" data-id="${k}"><small>${l}</small><b>${v}</b><small>${sub}</small></div>`;
+  const keys = f === 'all' ? ['quotes', 'booked', 'unpaid', 'paid'] : [f];
+  const body = keys.filter(k => G[k][1].length).map(k => (f === 'all' ? `<div class="sec"><h3>${G[k][0]} · ${cnt(k)}</h3></div>` : '') + G[k][1].map(moneyCard).join('')).join('')
+    || `<div class="card empty">${f === 'all' ? 'Belum ada quote atau booking.<br>Mula dari <b>＋</b> bawah → New Quote 🎈' : 'Tiada rekod di sini 🎈'}</div>`;
+  return head('Money', 'Outstanding: ' + RM(outstanding))
+    + `<p class="flowhint">Quote → Booked → Invoice → Paid. Satu rekod je, tak perlu isi dua kali.</p>`
+    + `<div class="grid3">${stat('quotes', 'Quotes', cnt('quotes'), RM(quoteTotal))}${stat('booked', 'Nak invoice', toInvoice, 'sesi dah siap')}${stat('unpaid', 'Belum bayar', RM(outstanding), cnt('unpaid') + ' invoice')}</div>`
+    + `<div style="height:12px"></div>` + chips([['all', 'Semua'], ['quotes', `Quotes (${cnt('quotes')})`], ['booked', `Booked (${cnt('booked')})`], ['unpaid', `Unpaid (${cnt('unpaid')})`], ['paid', `Paid (${cnt('paid')})`]], f, 'money')
+    + body + '<button class="fab" data-act="newQuote">＋</button>';
 }
 
 /* Convert quote/booking -> invoice (with final overtime adjustment) */
@@ -556,6 +615,12 @@ function waText(b, forceMode = null) {
   return L.filter(x => x !== null).join('\n');
 }
 
+function waRemind(b) {
+  const c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings();
+  return [`Hi ${c.parent || 'there'} 😊`, `Friendly reminder for *${b.invoiceNo}* (${fmtDate(b.date)}).`, `Balance due: *${RM(k.balance)}*`, '',
+    `💳 ${s.bank} ${s.acc} (${s.accName})`, `DuitNow: ${s.duitnow}`, '', 'Thank you! 🙏'].join('\n');
+}
+
 function collectBookingForm(form) {
   const f = form.elements;
   const data = num({
@@ -587,10 +652,16 @@ function saveBookingFromForm(form, options = {}) {
     return null;
   }
   if (options.forceStatus) data.status = options.forceStatus;
-  const saved = Store.saveBooking(data);
+  if (!data.id && data.status !== 'inquiry') {            // a quote for the same client + date already exists -> reuse it, no double entry
+    const dup = Store.bookings().find(q => q.status === 'inquiry' && q.clientId === data.clientId && q.date === data.date);
+    if (dup && confirm('Ada quote untuk client ni pada tarikh yang sama.\n\nOK = guna quote tu (jadi booking, tak bertindih)\nCancel = simpan sebagai booking baru')) data.id = dup.id;
+  }
+  const old = data.id ? Store.booking(data.id) : null;
+  const wasQuote = !!old && old.status === 'inquiry';
+  const saved = Store.saveBooking({ ...(old || {}), ...data });   // keep invoice no. / paid flag when editing
   if (options.close !== false) closeSheet();
   render();
-  toast(options.toastMsg || (form.dataset.id ? 'Updated' : 'Saved'));
+  toast(options.toastMsg || (wasQuote && saved.status !== 'inquiry' ? 'Quote → Booking confirmed ✅' : form.dataset.id ? 'Updated' : 'Saved'));
   return saved;
 }
 
@@ -820,6 +891,9 @@ document.addEventListener('click', e => {
   if (a === 'newBooking') return bookingForm(null, 'confirmed');
   if (a === 'newQuote') return bookingForm(null, 'inquiry');
   if (a === 'editBooking') return bookingForm(id);
+  if (a === 'useQuote' || a === 'confirmQuote') return bookingForm(id, 'confirmed', { status: 'confirmed' });   // quote -> booking, same record
+  if (a === 'setConfirmed') { const f = $('#sheet form[data-form="booking"]'); if (f) { f.elements.status.value = 'confirmed'; const bn = t.closest('.qbanner'); if (bn) bn.outerHTML = '<div class="qbanner ok">✅ Status: Confirmed – tekan Save untuk jadikan booking.</div>'; } return; }
+  if (a === 'remind') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; window.open(wa(c.phone, waRemind(b)), '_blank', 'noopener'); return; }
   if (a === 'newBookingFor') { closeSheet(); state.tab = 'schedule'; render(); return bookingForm(null, 'confirmed', { clientId: id }); }
   if (a === 'saveShareWA') {
     const form = $('#sheet form[data-form="booking"]');
