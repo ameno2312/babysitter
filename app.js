@@ -56,6 +56,44 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .flowhint{font-size:13px;color:var(--mut);margin:0 0 12px}
 </style>`);
 
+/* ---------------------- locations (one client, many places) ---------------------- */
+const clientLocs = c => !c ? [] : (c.locations && c.locations.length ? c.locations : (c.address ? [{ id: 'main', label: 'Alamat utama', address: c.address }] : []));
+const bookingLoc = b => {                                // location saved on the booking, else client's first location
+  if (b.locAddress) return { label: b.locLabel || '', address: b.locAddress };
+  const l = clientLocs(Store.client(b.clientId))[0];
+  return l ? { label: l.label || '', address: l.address } : { label: '', address: '' };
+};
+const locRow = (l = {}) => `<div class="locrow"><input type="hidden" name="locId" value="${esc(l.id || 'l' + Math.random().toString(36).slice(2, 8))}">
+  <input name="locLabel" placeholder="Nama lokasi (cth: Rumah, Rumah nenek, Taska)" value="${esc(l.label)}">
+  <input name="locAddr" placeholder="Alamat penuh" value="${esc(l.address)}">
+  <button type="button" class="btn mini" data-act="delLoc">✕ Buang</button></div>`;
+function locFieldHtml(clientId, b = {}) {                // location dropdown inside booking / quote form
+  const locs = clientLocs(Store.client(clientId));
+  const known = locs.some(l => l.id === b.locId), other = !known && !!b.locAddress;
+  const pick = known ? b.locId : other ? '__other__' : (locs[0] ? locs[0].id : '__other__');
+  return `<label>📍 Lokasi <select name="locId">${locs.map(l => `<option value="${esc(l.id)}" ${l.id === pick ? 'selected' : ''}>${esc(l.label || 'Lokasi')} – ${esc(l.address.slice(0, 40))}</option>`).join('')}<option value="__other__" ${pick === '__other__' ? 'selected' : ''}>✏️ Lokasi lain…</option></select></label>
+    <div id="locOther" style="${pick === '__other__' ? '' : 'display:none'}"><label>Alamat lokasi lain <input name="locCustom" value="${esc(other ? b.locAddress : '')}" placeholder="Alamat penuh"></label></div>`;
+}
+
+/* ---------------------- send WhatsApp (+ payment QR) ----------------------
+   A wa.me link can't carry an image. The only way a web app can attach one is the
+   share sheet, so: copy the text, share qr.png + text, and you pick the client's chat. */
+let qrFile = null;
+fetch('qr.png').then(r => r.ok ? r.blob() : null).then(bl => { if (bl) qrFile = new File([bl], 'QR-Pembayaran.png', { type: 'image/png' }); }).catch(() => {});
+async function sendWA(c, text) {
+  try { navigator.clipboard.writeText(text).catch(() => {}); } catch (e) { }
+  if (qrFile && navigator.canShare && navigator.canShare({ files: [qrFile] })) {
+    try { await navigator.share({ files: [qrFile], text }); toast('Pilih chat client. Text dah copy – paste kalau tak keluar'); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  window.open(wa(c.phone, text), '_blank', 'noopener');
+  toast(qrFile ? 'Browser ni tak boleh auto-attach QR – attach manual' : 'Dibuka di WhatsApp');
+}
+document.head.insertAdjacentHTML('beforeend', `<style>
+.locrow{display:grid;gap:6px;border:1.5px solid var(--line);border-radius:12px;padding:8px;background:#fff;margin-top:8px}
+.locrow .btn{justify-self:end}
+</style>`);
+
 /* ---------------------- availability helpers ---------------------- */
 const toMins = t => {
   if (!t || !t.includes(':')) return null;
@@ -229,12 +267,12 @@ function viewHome() {
 
   let card = '<div class="card empty">No upcoming sessions 🎈</div>';
   if (nx) {
-    const c = Store.client(nx.clientId) || {}, [l, col] = ST[nx.status];
+    const c = Store.client(nx.clientId) || {}, [l, col] = ST[nx.status], loc = bookingLoc(nx);
     card = `<div class="card hero"><div class="row"><small>NEXT SESSION</small><span class="badge ${col}">${l}</span></div>
       <h2>${esc(c.parent)}</h2><div>📅 ${fmtDate(nx.date)} · ${fmtTime(nx.start)}–${fmtTime(nx.end)}</div>
-      <div>👶 ${esc(c.children || '-')}</div><div>📍 ${esc(c.address || '-')}</div>
+      <div>👶 ${esc(c.children || '-')}</div><div>📍 ${esc((loc.label ? loc.label + ' · ' : '') + (loc.address || '-'))}</div>
       ${c.alert ? `<div class="alert">⚠️ ${esc(c.alert)}</div>` : ''}
-      <div class="btns"><a class="btn sm" target="_blank" href="${gmap(c.address)}">🗺 Google Maps</a><a class="btn sm alt" target="_blank" href="${waze(c.address)}">🚗 Waze</a><a class="btn sm ok" target="_blank" href="${wa(c.phone)}">💬 WhatsApp</a></div></div>`;
+      <div class="btns"><a class="btn sm" target="_blank" href="${gmap(loc.address)}">🗺 Google Maps</a><a class="btn sm alt" target="_blank" href="${waze(loc.address)}">🚗 Waze</a><a class="btn sm ok" target="_blank" href="${wa(c.phone)}">💬 WhatsApp</a></div></div>`;
   }
 
   return head('Hello Pwincess Hana 👋', 'Your Babysitting Planner Created by Danish with love <3') + card
@@ -263,6 +301,7 @@ const bCard = b => {
   const c = Store.client(b.clientId) || { parent: '(deleted client)' }, k = Store.calc(b), [l, col] = ST[b.status];
   return `<div class="card tap" data-act="editBooking" data-id="${b.id}"><div class="row"><b>${esc(c.parent)}</b><span class="badge ${col}">${l}</span></div>
     <div class="mut">${fmtDate(b.date)} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)</div>
+    ${bookingLoc(b).address ? `<div class="mut">📍 ${esc(bookingLoc(b).label ? bookingLoc(b).label + ' · ' : '')}${esc(bookingLoc(b).address)}</div>` : ''}
     <div class="row"><span class="mut">${esc(c.children || '')}</span><b>${RM(k.total)}</b></div></div>`;
 };
 
@@ -454,6 +493,7 @@ function bookingForm(id, status, draftOverride = null) {
   sheet(`<h2>${title}</h2>${picker}${banner}
   <form data-form="booking" data-id="${id || ''}">
     <label>Client ${sel('clientId', clientOpts, b.clientId)}</label>
+    <div id="locWrap">${locFieldHtml(b.clientId, b)}</div>
     <label>Date <input type="date" name="date" value="${b.date}" required></label>
     <div id="availWrap">${renderAvailabilityBox(b.date, b.start, b.end, id || '')}</div>
     <div class="two"><label>Start <input type="time" name="start" value="${b.start}" required></label><label>End <input type="time" name="end" value="${b.end}" required></label></div>
@@ -468,7 +508,7 @@ function bookingForm(id, status, draftOverride = null) {
     <label>Session notes <textarea name="notes" rows="2">${esc(b.notes)}</textarea></label>
     <div class="calc" id="tot"></div>
     <button class="btn" style="width:100%;margin-top:12px">Save</button>
-    <button type="button" class="btn ok" data-act="saveShareWA" style="width:100%;margin-top:8px">💬 Save &amp; Share WhatsApp</button>
+    <button type="button" class="btn ok" data-act="saveShareWA" style="width:100%;margin-top:8px">💬 Save &amp; Send WhatsApp (+QR)</button>
     ${id ? `<button type="button" class="btn del" data-act="delBooking" data-id="${id}">Delete booking</button>` : ''}
   </form>`);
   updTotals();
@@ -477,16 +517,18 @@ function bookingForm(id, status, draftOverride = null) {
 /* ----------------------------- CLIENTS ----------------------------- */
 const clientList = () => {
   const q = state.q.toLowerCase();
-  const L = Store.clients().filter(c => [c.parent, c.children, c.address, c.phone].join(' ').toLowerCase().includes(q)).sort((a, b) => a.parent.localeCompare(b.parent));
+  const L = Store.clients().filter(c => [c.parent, c.children, c.address, c.phone, ...(c.locations || []).map(l => l.label + ' ' + l.address)].join(' ').toLowerCase().includes(q)).sort((a, b) => a.parent.localeCompare(b.parent));
   return L.map(c => `<div class="card tap" data-act="viewClient" data-id="${c.id}"><div class="row"><b>${esc(c.parent)}</b><a class="btn sm ok" target="_blank" href="${wa(c.phone)}">💬 WhatsApp</a></div>
-    <div class="mut">👶 ${esc(c.children || '-')}</div><div class="mut">📍 ${esc(c.address || '-')}</div>${c.alert ? `<div class="alert">⚠️ ${esc(c.alert)}</div>` : ''}</div>`).join('') || '<div class="card empty">No clients found</div>';
+    <div class="mut">👶 ${esc(c.children || '-')}</div><div class="mut">📍 ${esc(c.address || '-')}${(c.locations || []).length > 1 ? ` <span class="badge lav">+${c.locations.length - 1} lokasi</span>` : ''}</div>${c.alert ? `<div class="alert">⚠️ ${esc(c.alert)}</div>` : ''}</div>`).join('') || '<div class="card empty">No clients found</div>';
 };
 const viewClients = () => head('Clients', Store.clients().length + ' families') + `<input class="search" id="q" placeholder="🔍 Search name, child, address…" value="${esc(state.q)}"><div id="list">${clientList()}</div><button class="fab" data-act="newClient">＋</button>`;
 
 function clientForm(id) {
   const c = id ? Store.client(id) : {}, f = (n, l, t = 'text') => `<label>${l}<input type="${t}" name="${n}" value="${esc(c[n])}" ${n === 'parent' ? 'required' : ''}></label>`;
   sheet(`<h2>${id ? 'Edit client' : 'New client'}</h2><form data-form="client" data-id="${id || ''}">
-    ${f('parent', 'Parent name')}${f('phone', 'WhatsApp number (e.g. 012-345 6789)', 'tel')}${f('address', 'Full address')}${f('emergency', 'Emergency contact (name + number)')}${f('children', 'Child name(s) & age(s)')}
+    ${f('parent', 'Parent name')}${f('phone', 'WhatsApp number (e.g. 012-345 6789)', 'tel')}<div class="mut" style="margin-top:12px">📍 Lokasi / alamat (boleh lebih dari satu)</div>
+    <div id="locList">${(clientLocs(c).length ? clientLocs(c) : [{}]).map(locRow).join('')}</div>
+    <button type="button" class="btn mini" style="margin-top:8px" data-act="addLoc">＋ Tambah lokasi</button>${f('emergency', 'Emergency contact (name + number)')}${f('children', 'Child name(s) & age(s)')}
     <label style="color:#b42323">⚠️ Medical / allergy / important alert<textarea name="alert" rows="2" style="border-color:#ff8a8a;background:#fff5f5">${esc(c.alert)}</textarea></label>
     <label>Routine / preferences<textarea name="routine" rows="3">${esc(c.routine)}</textarea></label>
     <button class="btn" style="width:100%;margin-top:12px">Save</button>
@@ -494,11 +536,12 @@ function clientForm(id) {
 }
 function clientProfile(id) {
   const c = Store.client(id), hist = Store.bookings().filter(b => b.clientId === id).sort(cmp).reverse();
+  const locsHtml = clientLocs(c).map(l => `<div style="margin:8px 0"><b>📍 ${esc(l.label || 'Lokasi')}</b><div class="mut">${esc(l.address)}</div>
+    <div class="btns" style="margin-top:4px"><a class="btn sm mini" target="_blank" href="${gmap(l.address)}">🗺 Maps</a><a class="btn sm mini" target="_blank" href="${waze(l.address)}">🚗 Waze</a></div></div>`).join('') || '<div>📍 -</div>';
   sheet(`<h2>${esc(c.parent)}</h2>${c.alert ? `<div class="alert">⚠️ ${esc(c.alert)}</div>` : ''}
-    <div class="card"><div>📱 ${esc(c.phone)}</div><div>📍 ${esc(c.address)}</div><div>🆘 ${esc(c.emergency || '-')}</div><div>👶 ${esc(c.children || '-')}</div>
+    <div class="card"><div>📱 ${esc(c.phone)}</div>${locsHtml}<div>🆘 ${esc(c.emergency || '-')}</div><div>👶 ${esc(c.children || '-')}</div>
     <div class="mut" style="margin-top:6px">${esc(c.routine || '')}</div></div>
-    <div class="btns"><a class="btn sm ok" target="_blank" href="${wa(c.phone)}">💬 WhatsApp</a><a class="btn sm" target="_blank" href="${gmap(c.address)}">🗺 Maps</a>
-    <button class="btn sm alt" data-act="editClient" data-id="${id}">✏️ Edit</button><button class="btn sm" data-act="newBookingFor" data-id="${id}">＋ Booking</button></div>
+    <div class="btns"><a class="btn sm ok" target="_blank" href="${wa(c.phone)}">💬 WhatsApp</a><button class="btn sm alt" data-act="editClient" data-id="${id}">✏️ Edit</button><button class="btn sm" data-act="newBookingFor" data-id="${id}">＋ Booking</button></div>
     <h3>Booking history (${hist.length})</h3>${hist.map(bCard).join('') || '<div class="card empty">No bookings yet</div>'}`);
 }
 
@@ -524,7 +567,7 @@ const moneyCard = b => {
   const more = [
     `<button class="btn sm mini" data-act="editBooking" data-id="${b.id}">✏️ Edit</button>`,
     st === 'quote' || st === 'booked' ? `<button class="btn sm mini" data-act="showInv" data-id="${b.id}">📄 Quote PDF</button>` : `<button class="btn sm mini" data-act="sharePdf" data-id="${b.id}">📤 Share PDF</button>`,
-    `<button class="btn sm mini" data-act="copyWA" data-id="${b.id}">📋 WhatsApp</button>`,
+    `<button class="btn sm mini" data-act="waInvoice" data-id="${b.id}">💬 Send +QR</button><button class="btn sm mini" data-act="copyWA" data-id="${b.id}">📋 Copy</button>`,
     st === 'unpaid' ? `<button class="btn sm mini" data-act="remind" data-id="${b.id}">🔔 Remind</button>` : '',
     st === 'paid' ? `<button class="btn sm mini" data-act="pay" data-id="${b.id}">↩ Undo paid</button>` : ''
   ].join('');
@@ -572,6 +615,7 @@ function convertForm(id) {
 /* WhatsApp-ready text */
 function waText(b, forceMode = null) {
   const c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings(), inv = !!b.invoiceNo;
+  const loc = bookingLoc(b);
   const isConfirmation = forceMode === 'confirmation' || (!inv && forceMode !== 'quote' && b.status !== 'inquiry');
 
   let header = `*QUOTATION* – ${s.name}`;
@@ -596,6 +640,8 @@ function waText(b, forceMode = null) {
     '',
     `📅 ${fmtDate(b.date)}`,
     `⏰ ${fmtTime(b.start)} – ${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)`,
+    loc.address ? `📍 ${loc.label ? loc.label + ': ' : ''}${loc.address}` : null,
+    loc.address ? `🗺 ${gmap(loc.address)}` : null,
     c.children ? `👶 ${c.children}` : null,
     '',
     `Babysitting (${b.rateType === 'hour' ? k.hours.toFixed(1) + ' hrs × ' + RM(b.rate) : 'per session'}): ${RM(k.base)}`,
@@ -637,6 +683,9 @@ function collectBookingForm(form) {
     status: f.status.value,
     notes: f.notes.value.trim()
   }, ['rate', 'transport', 'overtime', 'holiday', 'deposit']);
+  const lid = f.locId ? f.locId.value : '__other__';
+  if (lid === '__other__') { data.locId = ''; data.locAddress = f.locCustom ? f.locCustom.value.trim() : ''; data.locLabel = data.locAddress ? 'Lain-lain' : ''; }
+  else { const l = clientLocs(Store.client(data.clientId)).find(x => x.id === lid); data.locId = lid; data.locLabel = l ? l.label : ''; data.locAddress = l ? l.address : ''; }
   if (form.dataset.id) data.id = form.dataset.id;
   return data;
 }
@@ -781,7 +830,7 @@ function invoiceView(id) {
     <tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr></tbody></table></div>
     <div class="card"><b>Payment details</b><div>${esc(s.bank)} · ${esc(s.acc)}</div><div>${esc(s.accName)}</div><div>DuitNow: ${esc(s.duitnow)}</div></div></div>
     <div class="btns big"><button class="btn" data-act="sharePdf" data-id="${b.id}">📤 Share PDF (WhatsApp)</button><button class="btn alt" data-act="viewPdf" data-id="${b.id}">👁 View / Save PDF</button></div>
-    <div class="btns"><button class="btn sm ok" data-act="waInvoice" data-id="${b.id}">💬 WhatsApp text to client</button><button class="btn sm" data-act="copyWA" data-id="${b.id}">📋 Copy text</button></div>
+    <div class="btns"><button class="btn sm ok" data-act="waInvoice" data-id="${b.id}">💬 Send WhatsApp (+QR)</button><button class="btn sm" data-act="copyWA" data-id="${b.id}">📋 Copy text</button></div>
     <p class="mut" style="font-size:12px;margin:8px 0 0">iPhone/iPad: tekan <b>Share PDF</b> → pilih WhatsApp, atau <b>Save to Files</b>.</p>`);
 }
 
@@ -893,7 +942,7 @@ document.addEventListener('click', e => {
   if (a === 'editBooking') return bookingForm(id);
   if (a === 'useQuote' || a === 'confirmQuote') return bookingForm(id, 'confirmed', { status: 'confirmed' });   // quote -> booking, same record
   if (a === 'setConfirmed') { const f = $('#sheet form[data-form="booking"]'); if (f) { f.elements.status.value = 'confirmed'; const bn = t.closest('.qbanner'); if (bn) bn.outerHTML = '<div class="qbanner ok">✅ Status: Confirmed – tekan Save untuk jadikan booking.</div>'; } return; }
-  if (a === 'remind') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; window.open(wa(c.phone, waRemind(b)), '_blank', 'noopener'); return; }
+  if (a === 'remind') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; sendWA(c, waRemind(b)); return; }
   if (a === 'newBookingFor') { closeSheet(); state.tab = 'schedule'; render(); return bookingForm(null, 'confirmed', { clientId: id }); }
   if (a === 'saveShareWA') {
     const form = $('#sheet form[data-form="booking"]');
@@ -909,13 +958,13 @@ document.addEventListener('click', e => {
     if (!saved) return;
     const c = Store.client(saved.clientId) || {};
     const mode = saved.status === 'inquiry' ? 'quote' : 'confirmation';
-    const msg = waText(saved, mode);
-    copy(msg);
-    if (c.phone) window.open(wa(c.phone, msg), '_blank', 'noopener');
+    sendWA(c, waText(saved, mode));
     return;
   }
   if (a === 'delBooking') { if (confirm('Delete this booking?')) { Store.delBooking(id); closeSheet(); render(); toast('Deleted'); } }
   if (a === 'newClient') return clientForm();
+  if (a === 'addLoc') { $('#locList').insertAdjacentHTML('beforeend', locRow()); return; }
+  if (a === 'delLoc') { const row = t.closest('.locrow'); if ($('#locList').children.length > 1) row.remove(); else row.querySelectorAll('input[name=locLabel],input[name=locAddr]').forEach(i => i.value = ''); return; }
   if (a === 'viewClient') return clientProfile(id);
   if (a === 'editClient') return clientForm(id);
   if (a === 'delClient') { if (confirm('Delete this client and all their bookings?')) { Store.delClient(id); closeSheet(); render(); toast('Client deleted'); } }
@@ -924,7 +973,7 @@ document.addEventListener('click', e => {
   if (a === 'showInv') return invoiceView(id);
   if (a === 'sharePdf') return sharePdf(id);
   if (a === 'viewPdf') return viewPdf(id);
-  if (a === 'waInvoice') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; window.open(wa(c.phone, waText(b, b.status === 'inquiry' ? 'quote' : null)), '_blank', 'noopener'); return; }
+  if (a === 'waInvoice') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; sendWA(c, waText(b, b.status === 'inquiry' ? 'quote' : null)); return; }
   if (a === 'copyWA') {
     const b = Store.booking(id);
     copy(waText(b, b.status === 'inquiry' ? 'quote' : null));
@@ -969,6 +1018,8 @@ document.addEventListener('change', e => {
     };
     return clientForm();
   }
+  if (e.target.name === 'clientId') { $('#locWrap').innerHTML = locFieldHtml(e.target.value, {}); return; }
+  if (e.target.name === 'locId') { $('#locOther').style.display = e.target.value === '__other__' ? '' : 'none'; return; }
   if (e.target.name === 'date' || e.target.name === 'start' || e.target.name === 'end') {
     if ($('#availWrap')) {
       $('#availWrap').innerHTML = renderAvailabilityBox(
@@ -986,7 +1037,12 @@ document.addEventListener('submit', e => {
   if (f.dataset.form === 'booking') {
     if (!saveBookingFromForm(f)) return;
   } else if (f.dataset.form === 'client') {
-    const o = {}; new FormData(f).forEach((v, k) => o[k] = v.trim()); if (f.dataset.id) o.id = f.dataset.id;
+    const fd = new FormData(f), o = {};
+    fd.forEach((v, k) => { if (!k.startsWith('loc')) o[k] = String(v).trim(); });
+    const lIds = fd.getAll('locId'), lLabels = fd.getAll('locLabel'), lAddrs = fd.getAll('locAddr');
+    o.locations = lIds.map((lid, i) => ({ id: lid, label: String(lLabels[i] || '').trim(), address: String(lAddrs[i] || '').trim() })).filter(l => l.address);
+    o.address = o.locations[0] ? o.locations[0].address : '';          // main address kept for lists / older data
+    if (f.dataset.id) o.id = f.dataset.id;
     const saved = Store.saveClient(o);
     const pending = state.pendingBookingDraft;
     state.pendingBookingDraft = null;

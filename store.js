@@ -7,6 +7,8 @@
 - Sensitive client fields are encrypted as ENC:v1:<iv>:<ciphertext> before upload,
   and decrypted on client using a key derived from a shared secret passphrase
   (never sent to Supabase).
+- Client locations (clients.locations) and booking locations (bookings.location_label /
+  location_address) are encrypted the same way.
    =========================================================================== */
 
 /* >>> 1. PASTE YOUR PROJECT VALUES (Supabase > Project Settings > API) <<<
@@ -23,6 +25,7 @@ const Store = (() => {
   const DEFAULT_SALT_B64 = 'YmFieXNpdHRlci1wd2EtZW5jLXNhbHQtdjE=';
   const DEFAULT_SETTINGS = { name: "Hana's Babysitting", phone: '', bank: '', acc: '', accName: '', duitnow: '', rate: 20 };
   const CLIENT_SECRET_FIELDS = ['parent', 'phone', 'address', 'emergency', 'children', 'alert', 'routine'];
+  const BOOKING_SECRET_FIELDS = ['location_label', 'location_address'];
   const ENC_PREFIX = 'ENC:v1:';
 
   const enc = new TextEncoder();
@@ -161,6 +164,13 @@ const Store = (() => {
     }
   }
 
+  /* ---- client locations: array of {id,label,address} is encrypted as ONE string ---- */
+  async function encryptLocations(arr) {
+    const s = JSON.stringify(arr);
+    const e = await encryptField(s, true);
+    return e === s ? arr : e;                       // no key available -> keep plain array (same behaviour as other fields)
+  }
+
   async function encryptClientRow(clientObj) {
     const row = {
       id: clientObj.id,
@@ -175,6 +185,9 @@ const Store = (() => {
     for (const f of CLIENT_SECRET_FIELDS) {
       row[f] = await encryptField(row[f], true);
     }
+    row.locations = (Array.isArray(clientObj.locations) && clientObj.locations.length)
+      ? await encryptLocations(clientObj.locations)
+      : (clientObj.locEnc || []);                   // locEnc = locations we could not decrypt yet; send back untouched
     return row;
   }
 
@@ -192,12 +205,36 @@ const Store = (() => {
     for (const f of CLIENT_SECRET_FIELDS) {
       obj[f] = await decryptField(obj[f], keyOverride);
     }
+    const src = (Array.isArray(row.locations) && row.locations.length) ? row.locations : (row.locEnc || row.locations);
+    let locs = [], locEnc = '';
+    if (Array.isArray(src)) locs = src;
+    else if (typeof src === 'string' && src) {
+      const plain = await decryptField(src, keyOverride);
+      if (plain.startsWith(ENC_PREFIX)) locEnc = src;                 // still locked (no key / wrong key)
+      else { try { const j = JSON.parse(plain); if (Array.isArray(j)) locs = j; } catch (_) { } }
+    }
+    obj.locations = locs;
+    if (locEnc) obj.locEnc = locEnc;
     return obj;
+  }
+
+  /* ---- booking location fields (label + address) ---- */
+  async function encryptBookingRow(row) {
+    for (const f of BOOKING_SECRET_FIELDS) row[f] = await encryptField(row[f] || '', true);
+    return row;
+  }
+
+  async function decryptBookingRow(r, keyOverride = null) {
+    const o = { ...r };
+    for (const f of BOOKING_SECRET_FIELDS) if (o[f] != null) o[f] = await decryptField(o[f], keyOverride);
+    return o;
   }
 
   async function decryptAllLocalClients(allowPrompt = false) {
     if (!db || !Array.isArray(db.clients)) return false;
-    const hasAnyEnc = db.clients.some(c => CLIENT_SECRET_FIELDS.some(f => String(c[f] || '').startsWith(ENC_PREFIX)));
+    const isEnc = v => String(v || '').startsWith(ENC_PREFIX);
+    const hasAnyEnc = db.clients.some(c => CLIENT_SECRET_FIELDS.some(f => isEnc(c[f])) || c.locEnc)
+      || (Array.isArray(db.bookings) && db.bookings.some(b => isEnc(b.locLabel) || isEnc(b.locAddress)));
     if (!hasAnyEnc) return false;
 
     let key = await getKey(false);
@@ -212,9 +249,15 @@ const Store = (() => {
       if (JSON.stringify(decRow) !== JSON.stringify(c)) changed = true;
       return decRow;
     }));
+    const nextBookings = await Promise.all((db.bookings || []).map(async b => {
+      if (!isEnc(b.locLabel) && !isEnc(b.locAddress)) return b;
+      changed = true;
+      return { ...b, locLabel: await decryptField(b.locLabel, key), locAddress: await decryptField(b.locAddress, key) };
+    }));
 
     if (changed) {
       db.clients = nextClients;
+      db.bookings = nextBookings;
       persist();
       emit('change');
     }
@@ -253,7 +296,9 @@ const Store = (() => {
     return {
       settings: { name: 'Kak Nurul Babysitting', phone: '019-888 1234', bank: 'Maybank', acc: '5123 4567 8901', accName: 'Nurul Aina binti Ahmad', duitnow: '019-888 1234', rate: 20 },
       clients: [
-        { id: 'c1', parent: 'Puan Aisyah Rahman', phone: '011-2233 4455', address: 'No. 12, Jalan SS 2/72, SS 2, 47300 Petaling Jaya, Selangor', emergency: 'En. Hakim (suami) 013-998 1122', children: 'Aiman (5), Aisha (2)', alert: 'Aisha: alergi kacang & telur. EpiPen dalam beg biru.', routine: 'Aisha tidur 1–3 pm. Aiman suka Lego; tiada screen time sebelum makan.' },
+        { id: 'c1', parent: 'Puan Aisyah Rahman', phone: '011-2233 4455', address: 'No. 12, Jalan SS 2/72, SS 2, 47300 Petaling Jaya, Selangor',
+          locations: [{ id: 'l1', label: 'Rumah', address: 'No. 12, Jalan SS 2/72, SS 2, 47300 Petaling Jaya, Selangor' }, { id: 'l2', label: 'Rumah nenek (Kajang)', address: 'No. 3, Jalan Bukit 2, 43000 Kajang, Selangor' }],
+          emergency: 'En. Hakim (suami) 013-998 1122', children: 'Aiman (5), Aisha (2)', alert: 'Aisha: alergi kacang & telur. EpiPen dalam beg biru.', routine: 'Aisha tidur 1–3 pm. Aiman suka Lego; tiada screen time sebelum makan.' },
         { id: 'c2', parent: 'Mrs Tan Mei Ling', phone: '016-778 2200', address: 'Unit 15-3, Residensi Sentral, Jalan Stesen Sentral 5, 50470 Kuala Lumpur', emergency: 'Mr Tan Kok Wei 012-887 3344', children: 'Chloe (3)', alert: '', routine: 'Susu 7.30 pm, then bedtime story. Guard will call upstairs.' },
         { id: 'c3', parent: 'Puan Kavitha Subramaniam', phone: '017-665 4433', address: 'No. 5, Jalan Anggerik Vanilla 31/99, Kota Kemuning, 40460 Shah Alam, Selangor', emergency: 'En. Subra 019-554 8899', children: 'Arjun (7), Priya (4)', alert: 'Arjun: asma – inhaler dalam beg sekolah.', routine: 'Homework dulu sebelum TV. Dinner 7 pm.' },
       ],
@@ -285,9 +330,9 @@ const Store = (() => {
 
   /* ---- row mapping: app objects <-> Supabase rows (invoice lives in `invoices`) ---- */
   const M = {
-    c: c => ({ id: c.id, parent: c.parent || '', phone: c.phone || '', address: c.address || '', emergency: c.emergency || '', children: c.children || '', alert: c.alert || '', routine: c.routine || '' }),
-    fromC: r => ({ id: r.id, parent: r.parent || '', phone: r.phone || '', address: r.address || '', emergency: r.emergency || '', children: r.children || '', alert: r.alert || '', routine: r.routine || '' }),
-    b: b => ({ id: b.id, clientId: b.clientId, date: b.date, start: b.start, end: b.end, rateType: b.rateType || 'hour', rate: +b.rate || 0, transport: +b.transport || 0, overtime: +b.overtime || 0, holiday: +b.holiday || 0, deposit: +b.deposit || 0, status: b.status, notes: b.notes || '' }),
+    c: c => ({ id: c.id, parent: c.parent || '', phone: c.phone || '', address: c.address || '', emergency: c.emergency || '', children: c.children || '', alert: c.alert || '', routine: c.routine || '', locations: c.locations || [], locEnc: c.locEnc || '' }),
+    fromC: r => ({ id: r.id, parent: r.parent || '', phone: r.phone || '', address: r.address || '', emergency: r.emergency || '', children: r.children || '', alert: r.alert || '', routine: r.routine || '', locations: r.locations ?? [] }),
+    b: b => ({ id: b.id, clientId: b.clientId, date: b.date, start: b.start, end: b.end, rateType: b.rateType || 'hour', rate: +b.rate || 0, transport: +b.transport || 0, overtime: +b.overtime || 0, holiday: +b.holiday || 0, deposit: +b.deposit || 0, status: b.status, notes: b.notes || '', location_id: b.locId || '', location_label: b.locLabel || '', location_address: b.locAddress || '' }),
     i: b => ({ booking_id: b.id, invoice_no: b.invoiceNo, invoice_date: b.invDate || b.date, fully_paid: !!b.fullyPaid }),
     fromB: (r, iv) => ({
       id: r.id,
@@ -303,6 +348,9 @@ const Store = (() => {
       deposit: +(r.deposit ?? 0),
       status: r.status || 'confirmed',
       notes: r.notes || '',
+      locId: r.location_id || '',
+      locLabel: r.location_label || '',
+      locAddress: r.location_address || '',
       ...(iv ? { invoiceNo: iv.invoice_no, invDate: iv.invoice_date, fullyPaid: iv.fully_paid } : {})
     }),
   };
@@ -333,7 +381,7 @@ const Store = (() => {
       return;
     }
     const b = db.bookings.find(x => x.id === q.id); if (!b) return;
-    chk(await sb.from('bookings').upsert(M.b(b)));
+    chk(await sb.from('bookings').upsert(await encryptBookingRow(M.b(b))));
     if (b.invoiceNo) chk(await sb.from('invoices').upsert(M.i(b), { onConflict: 'booking_id' }));
     else chk(await sb.from('invoices').delete().eq('booking_id', b.id));
   }
@@ -356,7 +404,10 @@ const Store = (() => {
       const encClients = await Promise.all(db.clients.map(c => encryptClientRow(M.c(c))));
       chk(await sb.from('clients').upsert(encClients));
     }
-    if (bIds.length) chk(await sb.from('bookings').upsert(db.bookings.map(M.b)));
+    if (bIds.length) {
+      const encBookings = await Promise.all(db.bookings.map(b => encryptBookingRow(M.b(b))));
+      chk(await sb.from('bookings').upsert(encBookings));
+    }
     if (iIds.length) chk(await sb.from('invoices').upsert(ivs.map(M.i), { onConflict: 'booking_id' }));
     for (const [t, col, keep] of [['invoices', 'booking_id', iIds], ['bookings', 'id', bIds], ['clients', 'id', cIds]]) {
       const { data } = chk(await sb.from(t).select(col));
@@ -372,19 +423,23 @@ const Store = (() => {
     if (mut !== before || queue.length) return false;
     const inv = Object.fromEntries((i.data || []).map(r => [r.booking_id, r]));
 
+    const isEnc = v => String(v || '').startsWith(ENC_PREFIX);
     const rawClients = (c.data || []).map(r => M.fromC(r));
-    const hasEnc = rawClients.some(cl => CLIENT_SECRET_FIELDS.some(f => String(cl[f] || '').startsWith(ENC_PREFIX)));
+    const rawBookings = b.data || [];
+    const hasEnc = rawClients.some(cl => CLIENT_SECRET_FIELDS.some(f => isEnc(cl[f])) || (typeof cl.locations === 'string' && isEnc(cl.locations)))
+      || rawBookings.some(r => BOOKING_SECRET_FIELDS.some(f => isEnc(r[f])));
     let key = await getKey(false);
     if (hasEnc && !key) {
       key = await getKey(true);
     }
     const decClients = await Promise.all(rawClients.map(cl => decryptClientRow(cl, key)));
+    const decBookings = await Promise.all(rawBookings.map(r => decryptBookingRow(r, key)));
 
     if (mut !== before || queue.length) return false;
     db = {
       settings: s.data && s.data.data ? { ...DEFAULT_SETTINGS, ...s.data.data } : db.settings,
       clients: decClients,
-      bookings: (b.data || []).map(r => M.fromB(r, inv[r.id]))
+      bookings: decBookings.map(r => M.fromB(r, inv[r.id]))
     };
     persist(); return true;
   }
