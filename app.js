@@ -79,19 +79,12 @@ function locFieldHtml(clientId, b = {}) {                // location dropdown in
     <div id="locOther" style="${pick === '__other__' ? '' : 'display:none'}"><label>Alamat lokasi lain <input name="locCustom" value="${esc(other ? b.locAddress : '')}" placeholder="Alamat penuh"></label></div>`;
 }
 
-/* ---------------------- send WhatsApp (+ payment QR) ----------------------
-   A wa.me link can't carry an image. The only way a web app can attach one is the
-   share sheet, so: copy the text, share qr.png + text, and you pick the client's chat. */
-let qrFile = null;
-fetch('qr.png').then(r => r.ok ? r.blob() : null).then(bl => { if (bl) qrFile = new File([bl], 'QR-Pembayaran.png', { type: 'image/png' }); }).catch(() => {});
-async function sendWA(c, text) {
-  try { navigator.clipboard.writeText(text).catch(() => {}); } catch (e) { }
-  if (qrFile && navigator.canShare && navigator.canShare({ files: [qrFile] })) {
-    try { await navigator.share({ files: [qrFile], text }); toast('Pilih chat client. Text dah copy – paste kalau tak keluar'); return; }
-    catch (e) { if (e.name === 'AbortError') return; }
-  }
+/* ---------------------- send WhatsApp ----------------------
+   Opens the client's chat with the text ready; you just press Send in WhatsApp. */
+function sendWA(c, text) {
   window.open(wa(c.phone, text), '_blank', 'noopener');
-  toast(qrFile ? 'Browser ni tak boleh auto-attach QR – attach manual' : 'Dibuka di WhatsApp');
+  toast('Dibuka di WhatsApp – tekan Send');
+  return true;
 }
 document.head.insertAdjacentHTML('beforeend', `<style>
 .locrow{display:grid;gap:6px;border:1.5px solid var(--line);border-radius:12px;padding:8px;background:#fff;margin-top:8px}
@@ -513,7 +506,7 @@ function bookingForm(id, status, draftOverride = null) {
     <label>Session notes <textarea name="notes" rows="2">${esc(b.notes)}</textarea></label>
     <div class="calc" id="tot"></div>
     <button class="btn" style="width:100%;margin-top:12px">Save</button>
-    <button type="button" class="btn ok" data-act="saveShareWA" style="width:100%;margin-top:8px">💬 Save &amp; Send WhatsApp (+QR)</button>
+    <button type="button" class="btn ok" data-act="saveShareWA" style="width:100%;margin-top:8px">💬 Save &amp; Send WhatsApp</button>
     ${id ? `<button type="button" class="btn del" data-act="delBooking" data-id="${id}">Delete booking</button>` : ''}
   </form>`);
   updTotals();
@@ -572,7 +565,8 @@ const moneyCard = b => {
   const more = [
     `<button class="btn sm mini" data-act="editBooking" data-id="${b.id}">✏️ Edit</button>`,
     st === 'quote' || st === 'booked' ? `<button class="btn sm mini" data-act="showInv" data-id="${b.id}">📄 Quote PDF</button>` : `<button class="btn sm mini" data-act="sharePdf" data-id="${b.id}">📤 Share PDF</button>`,
-    `<button class="btn sm mini" data-act="waInvoice" data-id="${b.id}">💬 Send +QR</button><button class="btn sm mini" data-act="copyWA" data-id="${b.id}">📋 Copy</button>`,
+    `<button class="btn sm mini" data-act="waInvoice" data-id="${b.id}">💬 Send</button><button class="btn sm mini" data-act="copyWA" data-id="${b.id}">📋 Copy</button>`,
+    st === 'booked' ? `<button class="btn sm mini" data-act="sendInfoForm" data-id="${b.id}">📝 Info form</button>` : '',
     st === 'unpaid' ? `<button class="btn sm mini" data-act="remind" data-id="${b.id}">🔔 Remind</button>` : '',
     st === 'paid' ? `<button class="btn sm mini" data-act="pay" data-id="${b.id}">↩ Undo paid</button>` : ''
   ].join('');
@@ -636,27 +630,6 @@ function waText(b, forceMode = null) {
     outro = 'Please let me know if there are any changes or questions ahead of the session. Thank you! 🙏';
   }
 
-  // after the client confirms, ask for the details Ticer needs (booking confirmation only)
-  const infoForm = isConfirmation && !inv ? [
-    '',
-    'Now that your slot is confirmed, kindly fill in the details below so Ticer can prepare and take the best care of your little one 😊',
-    '',
-    '🏡 Register needed? (Yes/No):',
-    '📍 Google Maps / Pin Location:',
-    '',
-    '🍼 Milk: EBM / Formula',
-    '🍼 How many oz:',
-    '⏰ Milk every: _ hours',
-    '👶 Diaper change: Every _ hours / As needed',
-    '🛀 Shower time:',
-    '😴 Nap time:',
-    '🕒 Usually sleeps at:',
-    '⏱️ Duration:',
-    '',
-    'Or any daily routine that Ticer can follow ✨:',
-    '...................................................................'
-  ] : [];
-
   const L = [
     header,
     '',
@@ -678,11 +651,45 @@ function waText(b, forceMode = null) {
     k.paid > 0 ? `*Balance due: ${RM(k.balance)}*` : null,
     '',
     ...payLines(s),
-    ...infoForm,
     '',
     outro
   ];
   return L.filter(x => x !== null).join('\n');
+}
+
+/* Message 2 – sent separately after the booking confirmation */
+function waInfoForm(b) {
+  return [
+    '*Now that your slot is confirmed, kindly fill in the details below so Ticer can prepare and take the best care of your little one 😊*',
+    '',
+    '🏡 Register needed? (Yes/No):',
+    '📍 Google Maps / Pin Location:',
+    '',
+    '🍼 Milk: EBM / Formula',
+    '🍼 How many oz:',
+    '⏰ Milk every: _ hours',
+    '👶 Diaper change: Every _ hours / As needed',
+    '🛀 Shower time:',
+    '😴 Nap time:',
+    '🕒 Usually sleeps at:',
+    '⏱️ Duration:',
+    '',
+    'Or any daily routine that Ticer can follow ✨:'
+  ].join('\n');
+}
+
+/* Send the quote / confirmation / invoice. After a confirmation, offer message 2 (info form).
+   WhatsApp only lets one message be sent per tap, so the two messages are two taps. */
+function sendBooking(b) {
+  const c = Store.client(b.clientId) || {};
+  const mode = b.invoiceNo ? null : b.status === 'inquiry' ? 'quote' : 'confirmation';
+  const sent = sendWA(c, waText(b, mode));
+  if (sent && mode === 'confirmation') offerInfoForm(b.id);
+}
+function offerInfoForm(id) {
+  sheet(`<h2>Mesej 2 – borang maklumat 📝</h2>
+    <p class="mut">Mesej booking confirmation tadi dah dibuka di WhatsApp. WhatsApp cuma benarkan satu mesej setiap kali hantar, jadi hantar borang maklumat sebagai mesej kedua.</p>
+    <div class="btns big"><button class="btn ok" data-act="sendInfoForm" data-id="${id}">📝 Hantar borang maklumat</button></div>`);
 }
 
 function waRemind(b) {
@@ -854,7 +861,7 @@ function invoiceView(id) {
     <tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr></tbody></table></div>
     <div class="card"><b>Payment details</b><div>${esc(s.bank)} · ${esc(s.acc)}</div><div>${esc(s.accName)}</div><div>DuitNow: ${esc(s.duitnow)}</div></div></div>
     <div class="btns big"><button class="btn" data-act="sharePdf" data-id="${b.id}">📤 Share PDF (WhatsApp)</button><button class="btn alt" data-act="viewPdf" data-id="${b.id}">👁 View / Save PDF</button></div>
-    <div class="btns"><button class="btn sm ok" data-act="waInvoice" data-id="${b.id}">💬 Send WhatsApp (+QR)</button><button class="btn sm" data-act="copyWA" data-id="${b.id}">📋 Copy text</button></div>
+    <div class="btns"><button class="btn sm ok" data-act="waInvoice" data-id="${b.id}">💬 Send WhatsApp</button><button class="btn sm" data-act="copyWA" data-id="${b.id}">📋 Copy text</button></div>
     <p class="mut" style="font-size:12px;margin:8px 0 0">iPhone/iPad: tekan <b>Share PDF</b> → pilih WhatsApp, atau <b>Save to Files</b>.</p>`);
 }
 
@@ -980,9 +987,7 @@ document.addEventListener('click', e => {
       toastMsg: forceStatus === 'confirmed' ? 'Booking saved & confirmed' : 'Saved'
     });
     if (!saved) return;
-    const c = Store.client(saved.clientId) || {};
-    const mode = saved.status === 'inquiry' ? 'quote' : 'confirmation';
-    sendWA(c, waText(saved, mode));
+    sendBooking(saved);
     return;
   }
   if (a === 'delBooking') { if (confirm('Delete this booking?')) { Store.delBooking(id); closeSheet(); render(); toast('Deleted'); } }
@@ -997,7 +1002,8 @@ document.addEventListener('click', e => {
   if (a === 'showInv') return invoiceView(id);
   if (a === 'sharePdf') return sharePdf(id);
   if (a === 'viewPdf') return viewPdf(id);
-  if (a === 'waInvoice') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; sendWA(c, waText(b, b.status === 'inquiry' ? 'quote' : null)); return; }
+  if (a === 'waInvoice') { sendBooking(Store.booking(id)); return; }
+  if (a === 'sendInfoForm') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; sendWA(c, waInfoForm(b)); closeSheet(); return; }
   if (a === 'copyWA') {
     const b = Store.booking(id);
     copy(waText(b, b.status === 'inquiry' ? 'quote' : null));
