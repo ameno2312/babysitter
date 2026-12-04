@@ -1,6 +1,6 @@
 {
   "name": "Hana's Babysitter Planner",
-  "short_name": "Babysitter",
+  "short_name": "Hana Babysitter",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

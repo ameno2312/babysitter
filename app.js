@@ -630,9 +630,11 @@ function updTotals() {
 }
 
 document.addEventListener('click', e => {
+  if (e.target.closest('a')) return;
   const t = e.target.closest('[data-tab],[data-act]'); if (!t) return;
-  if (t.dataset.tab) {
-    state.tab = t.dataset.tab;
+  const tabName = t.dataset.tab || (t.dataset.act === 'tab' ? t.dataset.id : null);
+  if (tabName) {
+    state.tab = tabName;
     if (state.tab !== 'home') state.homeDetail = null;
     if (state.tab === 'schedule' && !state.calDate) state.calDate = Store.today();
     return render();
