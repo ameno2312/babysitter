@@ -508,7 +508,8 @@ function bookingForm(id, status, draftOverride = null) {
 <button class="btn" style="width:100%;margin-top:12px">Save</button>
     <button type="button" class="btn ok" data-act="saveShareWA" style="width:100%;margin-top:8px">💬 Save &amp; Send WhatsApp</button>
     <button type="button" class="btn alt" data-act="saveSendInfoWA" style="width:100%;margin-top:8px">📝 Borang Maklumat WhatsApp</button>
-    </form>`);
+    ${id ? `<button type="button" class="btn del" data-act="delBooking" data-id="${id}">Delete booking</button>` : ''}
+  </form>`);
   updTotals();
 }
 
