@@ -15,10 +15,10 @@ const gmap = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURI
 const waze = a => 'https://waze.com/ul?q=' + encodeURIComponent(a || '') + '&navigate=yes';
 const cmp = (a, b) => (a.date + a.start).localeCompare(b.date + b.start);
 const num = (d, ks) => { const o = { ...d }; ks.forEach(k => o[k] = +d[k] || 0); return o; };
-const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1900); };
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); };
 const copy = async t => { try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); } toast('Copied – paste into WhatsApp ✅'); };
 const download = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); };
-const sheet = h => { $('#sheet .panel').innerHTML = h + '<button class="btn ghost" data-act="close">Close</button>'; $('#sheet').classList.add('show'); };
+const sheet = h => { $('#sheet .panel').innerHTML = h + '<button class="btn ghost" data-act="close">Close</button>'; $('#sheet').classList.add('show'); $('#sheet .panel').scrollTop = 0; };
 const closeSheet = () => { state.pendingBookingDraft = null; $('#sheet').classList.remove('show'); };
 
 const state = {
@@ -479,9 +479,11 @@ const moneyCard = b => {
   return `<div class="card"><div class="row"><b>${esc(c.parent)}</b><span class="badge ${inv ? PAYCOL[k.pay] : 'lav'}">${inv ? k.pay : 'Quote'}</span></div>
     <div class="mut">${inv ? esc(b.invoiceNo) : 'Quote'} · ${fmtDate(b.date)}</div>
     <div class="row"><span>Total</span><b>${RM(k.total)}</b></div><div class="row mut"><span>Received ${RM(k.paid)}</span><span>Balance ${RM(k.balance)}</span></div>
-    <div class="btns">${inv ? `<button class="btn sm" data-act="showInv" data-id="${b.id}">🧾 View / Print</button>` : `<button class="btn sm" data-act="convert" data-id="${b.id}">➡️ Convert to Invoice</button>`}
+    <div class="btns">${inv
+      ? `<button class="btn sm" data-act="showInv" data-id="${b.id}">🧾 View PDF</button><button class="btn sm ok" data-act="sharePdf" data-id="${b.id}">📤 Share PDF</button>`
+      : `<button class="btn sm" data-act="convert" data-id="${b.id}">➡️ Convert to Invoice</button><button class="btn sm ghost" style="width:auto;margin:0" data-act="showInv" data-id="${b.id}">🧾 Quote PDF</button>`}
     <button class="btn sm alt" data-act="copyWA" data-id="${b.id}">📋 Copy WhatsApp</button>
-    ${inv ? `<button class="btn sm ok" data-act="pay" data-id="${b.id}">${b.fullyPaid ? '↩ Undo paid' : '✓ Mark fully paid'}</button>` : ''}</div></div>`;
+    ${inv ? `<button class="btn sm ghost" style="width:auto;margin:0" data-act="pay" data-id="${b.id}">${b.fullyPaid ? '↩ Undo paid' : '✓ Mark fully paid'}</button>` : ''}</div></div>`;
 };
 function viewMoney() {
   let L = Store.bookings().filter(b => b.status !== 'cancelled').sort(cmp).reverse(); const f = state.money, k = b => Store.calc(b);
@@ -492,8 +494,12 @@ function viewMoney() {
 
 /* Convert quote/booking -> invoice (with final overtime adjustment) */
 function convertForm(id) {
-  const b = Store.booking(id), c = Store.client(b.clientId);
+  const b = Store.booking(id), c = Store.client(b.clientId) || {};
   sheet(`<h2>Create invoice</h2><div class="mut">${esc(c.parent)} · ${fmtDate(b.date)}</div>
+  <div class="card" style="margin:10px 0 0;padding:10px">
+    <div class="row"><span class="mut">Start time</span><b>${fmtTime(b.start)}</b></div>
+    <div class="row"><span class="mut">Rate</span><b>${RM(b.rate)} ${b.rateType === 'hour' ? '/ hour' : '/ session'}</b></div>
+  </div>
   <form data-form="invoice" data-id="${id}"><div class="two"><label>Actual end time <input type="time" name="end" value="${b.end}" required></label>
   <label>Overtime (RM) <input type="number" step="0.01" inputmode="decimal" name="overtime" value="${b.overtime || 0}"></label></div>
   <div class="calc" id="hrs"></div><div class="calc" id="tot"></div><button class="btn" style="width:100%;margin-top:12px">Create invoice</button></form>`);
@@ -584,22 +590,124 @@ function saveBookingFromForm(form, options = {}) {
   return saved;
 }
 
-/* Printable / saveable invoice */
+/* ===================== INVOICE / QUOTE PDF =====================
+   A real PDF is built in the browser (no library, works offline).
+   iPhone/iPad home-screen apps can't use window.print(), so we use:
+   • Share PDF  -> iOS share sheet (WhatsApp, Save to Files, AirDrop…)
+   • View / Save PDF -> opens or downloads the PDF file                */
+const pdfName = b => (b.invoiceNo ? 'Invoice-' + b.invoiceNo : 'Quote-' + b.date) + '.pdf';
+
+function buildPdf(b) {
+  const c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings(), inv = !!b.invoiceNo;
+  // keep only characters the built-in PDF font can draw (emoji etc. are dropped)
+  const clean = t => String(t ?? '').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
+  const pe = t => clean(t).replace(/[\\()]/g, '\\$&');
+  const W = { ' ': 278, '.': 278, ',': 278, '-': 333, ':': 278, R: 722, M: 833 };            // Helvetica widths (for right-aligning amounts)
+  const tw = (t, size) => [...clean(t)].reduce((a, ch) => a + (W[ch] || 556), 0) * size / 1000;
+  const wrap = (t, n) => { const out = []; let ln = ''; String(t || '').split(/\s+/).filter(Boolean).forEach(w => { if ((ln + ' ' + w).trim().length > n) { if (ln) out.push(ln); ln = w; } else ln = (ln + ' ' + w).trim(); }); if (ln) out.push(ln); return out; };
+  const ops = [];
+  const txt = (t, x, y, size = 10, bold = false, col = '0.24 0.21 0.32') => ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${col} rg ${x.toFixed(1)} ${y} Td (${pe(t)}) Tj ET`);
+  const rtxt = (t, xr, y, size, bold, col) => txt(t, xr - tw(t, size), y, size, bold, col);
+  const rect = (x, y, w, h, col) => ops.push(`${col} rg ${x} ${y} ${w} ${h} re f`);
+  const rule = y => ops.push(`0.9 0.86 0.95 RG 0.8 w 40 ${y} m 555 ${y} l S`);
+  const L = 40, R = 555, MUT = '0.55 0.5 0.62';
+  let y;
+
+  rect(0, 790, 595, 52, '0.66 0.55 0.91');
+  txt(s.name, L, 810, 20, true, '1 1 1');
+  txt(inv ? 'INVOICE' : 'QUOTATION', 400, 812, 18, true, '1 1 1');
+  y = 770; txt(s.phone, L, y, 10);
+  if (inv) txt(b.invoiceNo, 400, y, 11, true);
+  y -= 14; txt('Date: ' + fmtDate(inv ? (b.invDate || b.date) : Store.today()), 400, y, 10);
+  y -= 22; txt('BILL TO', L, y, 9, true, MUT);
+  y -= 15; txt(c.parent, L, y, 12, true);
+  wrap(c.address, 60).forEach(t => { y -= 13; txt(t, L, y, 10); });
+  if (c.phone) { y -= 13; txt(c.phone, L, y, 10); }
+  if (c.children) { y -= 13; txt('Child(ren): ' + c.children, L, y, 10); }
+
+  y -= 30; rect(L, y - 6, R - L, 22, '0.95 0.93 0.99');
+  txt('Description', L + 6, y, 10, true); rtxt('Amount', R - 6, y, 10, true);
+  y -= 26;
+  const rows = [[[`Babysitting - ${fmtDate(b.date)}`, `${fmtTime(b.start)} - ${fmtTime(b.end)}  (${k.hours.toFixed(2)} hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'per session'})`], k.base]];
+  if (+b.transport) rows.push([['Transport'], +b.transport]);
+  if (+b.overtime) rows.push([['Overtime'], +b.overtime]);
+  if (+b.holiday) rows.push([['Holiday surcharge'], +b.holiday]);
+  rows.forEach(([lines, amt]) => {
+    lines.forEach((t, i) => { txt(t, L + 6, y, i ? 9 : 10.5, false, i ? MUT : undefined); if (!i) rtxt(RM(amt), R - 6, y, 10.5, true); y -= 14; });
+    y -= 2; rule(y); y -= 14;
+  });
+
+  txt('Total', 330, y, 11, true); rtxt(RM(k.total), R - 6, y, 11, true);
+  if (k.paid > 0) { y -= 17; txt('Paid / deposit', 330, y, 10); rtxt('-' + RM(k.paid), R - 6, y, 10); }
+  y -= 24; rect(320, y - 8, R - 320, 26, '0.95 0.93 0.99');
+  txt('Balance due', 330, y, 12, true);
+  rtxt(RM(k.balance), R - 6, y, 12, true, k.balance > 0 ? '0.7 0.14 0.14' : '0.11 0.48 0.27');
+  if (inv && k.balance <= 0) txt('PAID', L, y, 22, true, '0.11 0.48 0.27');
+
+  y -= 50; rect(L, y - 50, R - L, 66, '0.95 0.93 0.99');
+  txt('Payment details', L + 10, y, 10, true);
+  txt(`Bank transfer: ${s.bank} - ${s.acc}`, L + 10, y - 15, 10);
+  txt(`Account name: ${s.accName}`, L + 10, y - 29, 10);
+  txt(`DuitNow: ${s.duitnow}`, L + 10, y - 43, 10);
+  y -= 80; txt('Terima kasih! Thank you.', L, y, 10, false, MUT);
+
+  const content = ops.join('\n');
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
+  ];
+  let pdf = '%PDF-1.4\n'; const off = [];
+  objs.forEach((o, i) => { off.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + off.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const bytes = new Uint8Array(pdf.length);
+  for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 255;
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
+function viewPdf(id) {                                   // open / download the PDF file
+  const b = Store.booking(id), url = URL.createObjectURL(buildPdf(b));
+  const a = document.createElement('a'); a.href = url; a.download = pdfName(b); a.target = '_blank'; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function sharePdf(id) {                            // iOS/Android share sheet -> WhatsApp etc.
+  const b = Store.booking(id), c = Store.client(b.clientId) || {};
+  const file = new File([buildPdf(b)], pdfName(b), { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: pdfName(b) }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  viewPdf(id);                                           // fallback (e.g. desktop): download PDF + open WhatsApp chat with text
+  toast('PDF downloaded – attach it in WhatsApp');
+  if (c.phone) window.open(wa(c.phone, waText(b)), '_blank', 'noopener');
+}
+
+/* On-screen invoice / quote (what you see before sharing) */
 function invoiceView(id) {
-  const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings();
-  sheet(`<div id="inv"><div class="row"><div><h2 style="margin:0">${esc(s.name)}</h2><div class="mut">${esc(s.phone)}</div></div>
-    <div style="text-align:right"><b>${esc(b.invoiceNo)}</b><div class="mut">Issued ${fmtDate(b.invDate || b.date)}</div></div></div>
+  const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings(), inv = !!b.invoiceNo;
+  sheet(`<div class="paper">
+    <div class="row" style="align-items:flex-start"><div><h2 style="margin:0">${esc(s.name)}</h2><div class="mut">${esc(s.phone)}</div></div>
+    <div style="text-align:right"><b>${inv ? esc(b.invoiceNo) : 'QUOTATION'}</b><div class="mut">${fmtDate(inv ? (b.invDate || b.date) : Store.today())}</div>
+    <span class="badge ${inv ? PAYCOL[k.pay] : 'lav'}">${inv ? k.pay : 'Quote'}</span></div></div>
     <div class="card" style="margin-top:10px"><b>Bill to: ${esc(c.parent)}</b><div class="mut">${esc(c.address || '')}</div>${c.children ? `<div class="mut">Child(ren): ${esc(c.children)}</div>` : ''}</div>
-    <table class="tbl"><thead><tr><th>Item</th><th class="num">Amount</th></tr></thead><tbody>
-    <tr><td>Babysitting · ${fmtDate(b.date)} (${fmtTime(b.start)}–${fmtTime(b.end)}, ${k.hours.toFixed(1)} hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'session'})</td><td class="num">${RM(k.base)}</td></tr>
+    <div class="tblwrap"><table class="tbl"><thead><tr><th>Item</th><th class="num">Amount</th></tr></thead><tbody>
+    <tr><td>Babysitting · ${fmtDate(b.date)}<br><span class="mut">${fmtTime(b.start)}–${fmtTime(b.end)} · ${k.hours.toFixed(2)} hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'per session'}</span></td><td class="num">${RM(k.base)}</td></tr>
     ${+b.transport ? `<tr><td>Transport</td><td class="num">${RM(b.transport)}</td></tr>` : ''}
     ${+b.overtime ? `<tr><td>Overtime</td><td class="num">${RM(b.overtime)}</td></tr>` : ''}
     ${+b.holiday ? `<tr><td>Holiday surcharge</td><td class="num">${RM(b.holiday)}</td></tr>` : ''}
     <tr><td><b>Total</b></td><td class="num"><b>${RM(k.total)}</b></td></tr>
     ${k.paid > 0 ? `<tr><td>Deposit / payment received</td><td class="num">-${RM(k.paid)}</td></tr>` : ''}
-    <tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr></tbody></table>
-    <div class="card"><b>Payment details</b><div>${esc(s.bank)} · ${esc(s.acc)} (${esc(s.accName)})</div><div>DuitNow: ${esc(s.duitnow)}</div></div></div>
-    <div class="btns big"><button class="btn" data-act="print">🖨 Print / Save PDF</button><button class="btn alt" data-act="copyWA" data-id="${b.id}">📋 Copy WhatsApp</button></div>`);
+    <tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr></tbody></table></div>
+    <div class="card"><b>Payment details</b><div>${esc(s.bank)} · ${esc(s.acc)}</div><div>${esc(s.accName)}</div><div>DuitNow: ${esc(s.duitnow)}</div></div></div>
+    <div class="btns big"><button class="btn" data-act="sharePdf" data-id="${b.id}">📤 Share PDF (WhatsApp)</button><button class="btn alt" data-act="viewPdf" data-id="${b.id}">👁 View / Save PDF</button></div>
+    <div class="btns"><button class="btn sm ok" data-act="waInvoice" data-id="${b.id}">💬 WhatsApp text to client</button><button class="btn sm" data-act="copyWA" data-id="${b.id}">📋 Copy text</button></div>
+    <p class="mut" style="font-size:12px;margin:8px 0 0">iPhone/iPad: tekan <b>Share PDF</b> → pilih WhatsApp, atau <b>Save to Files</b>.</p>`);
 }
 
 /* ------------------------------ SETTINGS ------------------------------ */
@@ -619,18 +727,25 @@ function settingsSheet() {
 const views = { home: viewHome, schedule: viewSchedule, clients: viewClients, money: viewMoney };
 function render() {
   $('#app').innerHTML = views[state.tab]();
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
+  // nav buttons may use data-tab OR data-act="tab" data-id="…"
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', (b.dataset.tab || b.dataset.id) === state.tab));
 }
 
+/* Live "total hours" + "total charge" preview (booking form AND convert-to-invoice form) */
 function updTotals() {
-  const f = document.querySelector('#sheet form'); if (!f || !f.start || !f.end) return;
-  const k = Store.calc({ start: f.start.value, end: f.end.value, rateType: f.rateType ? f.rateType.value : 'hour', rate: f.rate ? f.rate.value : 0, transport: f.transport ? f.transport.value : 0, overtime: f.overtime ? f.overtime.value : 0, holiday: f.holiday ? f.holiday.value : 0, deposit: f.deposit ? f.deposit.value : 0 });
-  if ($('#hrs')) $('#hrs').textContent = `${k.hours.toFixed(2)} hours`;
-  if ($('#tot')) $('#tot').innerHTML = `Total <b>${RM(k.total)}</b> · Balance <b>${RM(k.balance)}</b> <span class="badge ${PAYCOL[k.pay]}">${k.pay}</span>`;
+  const f = document.querySelector('#sheet form');
+  if (!f || !['booking', 'invoice'].includes(f.dataset.form)) return;
+  const old = f.dataset.id ? (Store.booking(f.dataset.id) || {}) : {};
+  const m = { ...old, ...Object.fromEntries(new FormData(f)) };     // invoice form only has end+overtime, the rest comes from the saved booking
+  const hrs = $('#hrs'), tot = $('#tot');
+  if (!m.start || !m.end) { if (hrs) hrs.textContent = ''; if (tot) tot.textContent = ''; return; }
+  const k = Store.calc(m);
+  if (hrs) hrs.innerHTML = `⏱ Total hours: <b>${k.hours.toFixed(2)} hrs</b>`;
+  if (tot) tot.innerHTML = `💰 Total charge: <b>${RM(k.total)}</b><br><span class="mut">Balance ${RM(k.balance)}</span> <span class="badge ${PAYCOL[k.pay]}">${k.pay}</span>`;
 }
 
 document.addEventListener('click', e => {
-  if (e.target.closest('a')) return;
+  if (e.target.closest('a')) return;                      // let WhatsApp / Maps links open without triggering the card
   const t = e.target.closest('[data-tab],[data-act]'); if (!t) return;
   const tabName = t.dataset.tab || (t.dataset.act === 'tab' ? t.dataset.id : null);
   if (tabName) {
@@ -640,6 +755,7 @@ document.addEventListener('click', e => {
     return render();
   }
   const a = t.dataset.act, id = t.dataset.id;
+  if (a === 'backdrop') { if (e.target === t) closeSheet(); return; }
   if (a === 'close') return closeSheet();
   if (a === 'settings') return settingsSheet();
   if (a === 'sched') {
@@ -733,11 +849,13 @@ document.addEventListener('click', e => {
   if (a === 'convert') return convertForm(id);
   if (a === 'pay') { const b = Store.booking(id); b.fullyPaid = !b.fullyPaid; Store.saveBooking(b); render(); toast(b.fullyPaid ? 'Marked fully paid' : 'Marked unpaid'); }
   if (a === 'showInv') return invoiceView(id);
+  if (a === 'sharePdf') return sharePdf(id);
+  if (a === 'viewPdf') return viewPdf(id);
+  if (a === 'waInvoice') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; window.open(wa(c.phone, waText(b, b.status === 'inquiry' ? 'quote' : null)), '_blank', 'noopener'); return; }
   if (a === 'copyWA') {
     const b = Store.booking(id);
     copy(waText(b, b.status === 'inquiry' ? 'quote' : null));
   }
-  if (a === 'print') window.print();
   if (a === 'expJson') download(`babysitter-backup-${Store.today()}.json`, Store.exportJSON(), 'application/json');
   if (a === 'expCsv') download(`babysitter-bookings-${Store.today()}.csv`, Store.exportCSV(), 'text/csv');
   if (a === 'impJson') {
@@ -767,6 +885,7 @@ document.addEventListener('input', e => {
 });
 
 document.addEventListener('change', e => {
+  if (e.target.closest('#sheet form')) updTotals();        // iOS time/date pickers fire "change", not always "input"
   const form = e.target.closest('#sheet form[data-form="booking"]');
   if (!form) return;
   if (e.target.name === 'clientId' && e.target.value === '__new__') {
@@ -778,7 +897,6 @@ document.addEventListener('change', e => {
     return clientForm();
   }
   if (e.target.name === 'date' || e.target.name === 'start' || e.target.name === 'end') {
-    updTotals();
     if ($('#availWrap')) {
       $('#availWrap').innerHTML = renderAvailabilityBox(
         form.date.value || Store.today(),
@@ -810,7 +928,10 @@ document.addEventListener('submit', e => {
   } else if (f.dataset.form === 'invoice') {
     const b = Store.booking(f.dataset.id); b.end = f.end.value; b.overtime = +f.overtime.value || 0;
     if (!b.invoiceNo) b.invoiceNo = Store.nextInvNo(); if (!b.invDate) b.invDate = Store.today();
-    b.status = 'completed'; Store.saveBooking(b); closeSheet(); render(); toast('Invoice ' + b.invoiceNo);
+    b.status = 'completed'; Store.saveBooking(b);
+    closeSheet(); render();
+    invoiceView(b.id);                                      // straight to the invoice so you can share the PDF
+    toast('Invoice ' + b.invoiceNo + ' created');
   } else if (f.dataset.form === 'settings') {
     const s = {}; new FormData(f).forEach((v, k) => s[k] = k === 'rate' ? +v || 20 : v.trim());
     Store.saveSettings(s); closeSheet(); render(); toast('Settings saved');
