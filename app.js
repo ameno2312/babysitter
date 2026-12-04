@@ -63,6 +63,10 @@ const bookingLoc = b => {                                // location saved on th
   const l = clientLocs(Store.client(b.clientId))[0];
   return l ? { label: l.label || '', address: l.address } : { label: '', address: '' };
 };
+const AUTO_LOC = ['Alamat utama', 'Lain-lain'];             // auto-generated names are not real names -> show the address instead
+const locName = b => { const l = bookingLoc(b); return l.label && !AUTO_LOC.includes(l.label) ? l.label : l.address; };
+const locShort = b => { const n = locName(b); return n.length > 40 ? n.slice(0, 40) + '…' : n; };
+const payLines = s => [(s.bank || s.acc) ? `💳 ${[s.bank, s.acc].filter(Boolean).join(' ')}${s.accName ? ` (${s.accName})` : ''}` : null, s.duitnow ? `DuitNow: ${s.duitnow}` : null].filter(Boolean);
 const locRow = (l = {}) => `<div class="locrow"><input type="hidden" name="locId" value="${esc(l.id || 'l' + Math.random().toString(36).slice(2, 8))}">
   <input name="locLabel" placeholder="Nama lokasi (cth: Rumah, Rumah nenek, Taska)" value="${esc(l.label)}">
   <input name="locAddr" placeholder="Alamat penuh" value="${esc(l.address)}">
@@ -301,7 +305,7 @@ const bCard = b => {
   const c = Store.client(b.clientId) || { parent: '(deleted client)' }, k = Store.calc(b), [l, col] = ST[b.status];
   return `<div class="card tap" data-act="editBooking" data-id="${b.id}"><div class="row"><b>${esc(c.parent)}</b><span class="badge ${col}">${l}</span></div>
     <div class="mut">${fmtDate(b.date)} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)</div>
-    ${bookingLoc(b).address ? `<div class="mut">📍 ${esc(bookingLoc(b).label ? bookingLoc(b).label + ' · ' : '')}${esc(bookingLoc(b).address)}</div>` : ''}
+    ${locShort(b) ? `<div class="mut">📍 ${esc(locShort(b))}</div>` : ''}
     <div class="row"><span class="mut">${esc(c.children || '')}</span><b>${RM(k.total)}</b></div></div>`;
 };
 
@@ -377,6 +381,7 @@ function viewCalendar() {
       return `<div class="card tap" data-act="editBooking" data-id="${b.id}" style="margin-top:8px">
         <div class="row"><b>${esc(c.parent)}</b><span class="badge ${col}">${l}</span></div>
         <div class="mut">⏰ ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs) · <b>${RM(k.total)}</b></div>
+        ${locShort(b) ? `<div class="mut">📍 ${esc(locShort(b))}</div>` : ''}
         ${c.children ? `<div class="mut">👶 ${esc(c.children)}</div>` : ''}
       </div>`;
     }).join('')
@@ -615,7 +620,6 @@ function convertForm(id) {
 /* WhatsApp-ready text */
 function waText(b, forceMode = null) {
   const c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings(), inv = !!b.invoiceNo;
-  const loc = bookingLoc(b);
   const isConfirmation = forceMode === 'confirmation' || (!inv && forceMode !== 'quote' && b.status !== 'inquiry');
 
   let header = `*QUOTATION* – ${s.name}`;
@@ -632,6 +636,27 @@ function waText(b, forceMode = null) {
     outro = 'Please let me know if there are any changes or questions ahead of the session. Thank you! 🙏';
   }
 
+  // after the client confirms, ask for the details Ticer needs (booking confirmation only)
+  const infoForm = isConfirmation && !inv ? [
+    '',
+    'Now that your slot is confirmed, kindly fill in the details below so Ticer can prepare and take the best care of your little one 😊',
+    '',
+    '🏡 Register needed? (Yes/No):',
+    '📍 Google Maps / Pin Location:',
+    '',
+    '🍼 Milk: EBM / Formula',
+    '🍼 How many oz:',
+    '⏰ Milk every: _ hours',
+    '👶 Diaper change: Every _ hours / As needed',
+    '🛀 Shower time:',
+    '😴 Nap time:',
+    '🕒 Usually sleeps at:',
+    '⏱️ Duration:',
+    '',
+    'Or any daily routine that Ticer can follow ✨:',
+    '...................................................................'
+  ] : [];
+
   const L = [
     header,
     '',
@@ -640,8 +665,7 @@ function waText(b, forceMode = null) {
     '',
     `📅 ${fmtDate(b.date)}`,
     `⏰ ${fmtTime(b.start)} – ${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)`,
-    loc.address ? `📍 ${loc.label ? loc.label + ': ' : ''}${loc.address}` : null,
-    loc.address ? `🗺 ${gmap(loc.address)}` : null,
+    locName(b) ? `📍 Location: ${locName(b)}` : null,
     c.children ? `👶 ${c.children}` : null,
     '',
     `Babysitting (${b.rateType === 'hour' ? k.hours.toFixed(1) + ' hrs × ' + RM(b.rate) : 'per session'}): ${RM(k.base)}`,
@@ -653,8 +677,8 @@ function waText(b, forceMode = null) {
     k.paid > 0 ? `Paid / deposit: -${RM(k.paid)}` : null,
     k.paid > 0 ? `*Balance due: ${RM(k.balance)}*` : null,
     '',
-    `💳 ${s.bank} ${s.acc} (${s.accName})`,
-    `DuitNow: ${s.duitnow}`,
+    ...payLines(s),
+    ...infoForm,
     '',
     outro
   ];
@@ -664,7 +688,7 @@ function waText(b, forceMode = null) {
 function waRemind(b) {
   const c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings();
   return [`Hi ${c.parent || 'there'} 😊`, `Friendly reminder for *${b.invoiceNo}* (${fmtDate(b.date)}).`, `Balance due: *${RM(k.balance)}*`, '',
-    `💳 ${s.bank} ${s.acc} (${s.accName})`, `DuitNow: ${s.duitnow}`, '', 'Thank you! 🙏'].join('\n');
+    ...payLines(s), '', 'Thank you! 🙏'].join('\n');
 }
 
 function collectBookingForm(form) {
