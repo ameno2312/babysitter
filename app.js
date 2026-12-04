@@ -34,11 +34,19 @@ const state = {
   monthLockUntil: 0,
   homeDetail: null,
   pendingBookingDraft: null,
+  pendingRequests: [],
+  activeRequestId: null,
   calMonth: Store.today().slice(0, 7),
   calDate: Store.today()
 };
 
-const head = (t, sub = '') => `<div class="hd"><div><h1>${t}</h1><p>${sub}</p></div><button class="ic" data-act="settings" aria-label="Settings">⚙️</button></div>`;
+const head = (t, sub = '') => {
+  const reqCount = (state.pendingRequests || []).length;
+  const reqBtn = Store.requests
+    ? `<button class="btn mini" data-act="openRequests" aria-label="Incoming Requests">📥 Requests${reqCount ? ` (${reqCount})` : ''}</button>`
+    : '';
+  return `<div class="hd"><div><h1>${t}</h1><p>${sub}</p></div><div class="row" style="gap:6px;align-items:center">${reqBtn}<button class="ic" data-act="settings" aria-label="Settings">⚙️</button></div></div>`;
+};
 const chips = (items, cur, act) => `<div class="chips">${items.map(([k, l]) => `<button class="chip ${k === cur ? 'on' : ''}" data-act="${act}" data-id="${k}">${l}</button>`).join('')}</div>`;
 
 /* styles for quote -> booking -> invoice -> paid flow */
@@ -129,7 +137,67 @@ const calcFreeSlots = (dateStr, ignoreId = '', dayStart = 7 * 60, dayEnd = 22 * 
   if (dayEnd > cursor) free.push([cursor, dayEnd]);
   return { free, busy };
 };
+/* ---------------------- incoming booking requests ---------------------- */
+async function refreshPendingRequests(renderAfter = false) {
+  if (!Store.requests || typeof Store.requests.listPending !== 'function') return;
+  try {
+    state.pendingRequests = await Store.requests.listPending();
+    if (renderAfter && !document.querySelector('#sheet.show')) render();
+  } catch (_) { }
+}
 
+function normalizePhone(p) {
+  return String(p || '').replace(/\D+/g, '').replace(/^60/, '0');
+}
+
+function findMatchingClient(reqRow) {
+  const clients = Store.clients() || [];
+  const reqPhone = normalizePhone(reqRow.phone);
+  const reqName = String(reqRow.parent_name || '').trim().toLowerCase();
+
+  if (reqPhone) {
+    const byPhone = clients.find(c => normalizePhone(c.phone) === reqPhone);
+    if (byPhone) return byPhone;
+  }
+  if (reqName) {
+    const exactName = clients.find(c => String(c.parent || '').trim().toLowerCase() === reqName);
+    if (exactName) return exactName;
+    const partialName = clients.find(c => {
+      const cp = String(c.parent || '').trim().toLowerCase();
+      return cp && (cp.includes(reqName) || reqName.includes(cp));
+    });
+    if (partialName) return partialName;
+  }
+  return null;
+}
+
+function requestsSheet() {
+  const list = state.pendingRequests || [];
+  const itemsHtml = list.length ? list.map(r => {
+    const matched = findMatchingClient(r);
+    const matchBadge = matched
+      ? `<span class="tag ok">Matched: ${esc(matched.parent)}</span>`
+      : `<span class="tag warn">New client</span>`;
+    return `
+      <div class="card" style="margin-top:10px">
+        <div>
+          <b>${esc(r.parent_name)}</b> ${matchBadge}
+          <div class="mut">${esc(r.phone)} • ${esc(r.req_date)} (${esc(String(r.start_time).slice(0, 5))}–${esc(String(r.end_time).slice(0, 5))})</div>
+          <div class="mut">📍 ${esc(r.location)}</div>
+          <div class="mut">👶 ${esc(r.children)}</div>
+          ${r.adult_at_home ? `<div class="mut">🏡 Adult at home: ${esc(r.adult_at_home)}</div>` : ''}
+          ${r.pickup_dropoff ? `<div class="mut">🚗 Pick-up/drop-off: ${esc(r.pickup_dropoff)}</div>` : ''}
+          ${r.notes ? `<div class="mut">🍼 Notes: ${esc(r.notes)}</div>` : ''}
+        </div>
+        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn ok" data-act="useRequest" data-id="${esc(r.id)}">Use &amp; Fill Form</button>
+          <button type="button" class="btn del" data-act="dismissRequest" data-id="${esc(r.id)}">Dismiss</button>
+        </div>
+      </div>`;
+  }).join('') : `<p class="mut">Tiada permintaan baru buat masa ini.</p>`;
+
+  sheet(`<h2>Incoming Requests (${list.length})</h2>${itemsHtml}`);
+}
 /* ------------------------------ HOME ------------------------------ */
 function viewHomeDetail(ym, monthLabel, mo) {
   const type = state.homeDetail;
@@ -743,6 +811,11 @@ function saveBookingFromForm(form, options = {}) {
   if (options.close !== false) closeSheet();
   render();
   toast(options.toastMsg || (wasQuote && saved.status !== 'inquiry' ? 'Quote → Booking confirmed ✅' : form.dataset.id ? 'Updated' : 'Saved'));
+  if (state.activeRequestId && saved && saved.id) {
+    const reqId = state.activeRequestId;
+    state.activeRequestId = null;
+    Store.requests.markConverted(reqId, saved.clientId, saved.id).then(() => refreshPendingRequests(true));
+  }
   return saved;
 }
 
@@ -927,6 +1000,59 @@ document.addEventListener('click', e => {
   if (a === 'backdrop') { if (e.target === t) closeSheet(); return; }
   if (a === 'close') return closeSheet();
   if (a === 'settings') return settingsSheet();
+  if (a === 'openRequests') {
+    refreshPendingRequests(true).then(() => requestsSheet());
+    return;
+  }
+  if (a === 'useRequest') {
+    const r = (state.pendingRequests || []).find(x => String(x.id) === String(id));
+    if (!r) return;
+    let client = findMatchingClient(r);
+    if (client) {
+      const locs = Array.isArray(client.locations) ? [...client.locations] : [];
+      const hasLoc = locs.some(l => String(l.address || '').trim().toLowerCase() === String(r.location || '').trim().toLowerCase());
+      if (!hasLoc && r.location) {
+        locs.push({ id: 'loc_' + Date.now(), label: 'Request loc', address: r.location });
+        client = Store.saveClient({ ...client, locations: locs, address: client.address || r.location });
+      }
+    } else {
+      client = Store.saveClient({
+        parent: r.parent_name,
+        phone: r.phone,
+        children: r.children,
+        address: r.location,
+        locations: r.location ? [{ id: 'loc_' + Date.now(), label: 'Main', address: r.location }] : []
+      });
+    }
+
+    const extraNotes = [
+      r.children ? `Children: ${r.children}` : '',
+      r.adult_at_home ? `Adult at home: ${r.adult_at_home}` : '',
+      r.pickup_dropoff ? `Pick-up/drop-off: ${r.pickup_dropoff}` : '',
+      r.notes || ''
+    ].filter(Boolean).join('\n');
+
+    state.activeRequestId = r.id;
+bookingForm(null, 'confirmed', {
+      clientId: client.id,
+      date: r.req_date,
+      start: String(r.start_time || '').slice(0, 5),
+      end: String(r.end_time || '').slice(0, 5),
+      locAddress: r.location,
+      location_address: r.location,
+      notes: extraNotes
+    });
+      return;
+  }
+  if (a === 'dismissRequest') {
+    if (!confirm('Buang permintaan ni?')) return;
+    Store.requests.dismiss(id).then(() => {
+      state.pendingRequests = (state.pendingRequests || []).filter(x => String(x.id) !== String(id));
+      requestsSheet();
+      toast('Request dismissed');
+    });
+    return;
+  }
   if (a === 'sched') {
     state.sched = id;
     if (id === 'calendar' && !state.calDate) state.calDate = Store.today();
@@ -1132,7 +1258,7 @@ $('#loginForm')?.addEventListener('submit', async e => {
   e.preventDefault();
   const btn = $('#lBtn'), email = $('#lEmail').value.trim(), pass = $('#lPass').value;
   btn.disabled = true; $('#loginErr').textContent = '';
-  try { await Store.auth.login(email, pass); hideLogin(); render(); toast('Signed in & synced'); }
+  try { await Store.auth.login(email, pass); hideLogin(); render(); refreshPendingRequests(true); toast('Signed in & synced'); }
   catch (err) { $('#loginErr').textContent = err.message || 'Sign-in failed'; }
   finally { btn.disabled = false; }
 });
@@ -1153,4 +1279,5 @@ Store.on('signedout', () => { render(); showLogin('Session expired – please si
   const mode = await Store.auth.init();
   if (mode === 'out') showLogin();
   else render();
+  if (mode !== 'out') refreshPendingRequests(true);
 })();

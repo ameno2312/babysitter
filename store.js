@@ -498,10 +498,74 @@ const Store = (() => {
     },
   };
 
+  /* ------------------------------ REQUESTS ------------------------------ */
+  async function getReqToken() {
+    try {
+      if (session && session.access_token) return session.access_token;
+      if (sb && sb.auth) {
+        const { data } = await sb.auth.getSession();
+        if (data && data.session && data.session.access_token) return data.session.access_token;
+      }
+    } catch (_) { }
+    return SUPABASE_ANON_KEY;
+  }
+
+  const requests = {
+    async listPending() {
+      if (!CLOUD) return [];
+      const token = await getReqToken();
+      const url = `${SUPABASE_URL}/rest/v1/booking_requests?status=eq.pending&order=created_at.desc`;
+      const res = await fetch(url, {
+        headers: {
+          'apikey': SUPABASE_ANON_KEY,
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (!res.ok) throw new Error('Failed to load requests');
+      return res.json();
+    },
+    async markConverted(requestId, clientId, bookingId) {
+      if (!CLOUD || !requestId) return;
+      const token = await getReqToken();
+      const url = `${SUPABASE_URL}/rest/v1/booking_requests?id=eq.${encodeURIComponent(requestId)}`;
+      const res = await fetch(url, {
+        method: 'PATCH',
+        headers: {
+          'apikey': SUPABASE_ANON_KEY,
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=minimal'
+        },
+        body: JSON.stringify({
+          status: 'converted',
+          matched_client_id: clientId || null,
+          converted_booking_id: bookingId || null
+        })
+      });
+      if (!res.ok) throw new Error('Failed to update request status');
+    },
+    async dismiss(requestId) {
+      if (!CLOUD || !requestId) return;
+      const token = await getReqToken();
+      const url = `${SUPABASE_URL}/rest/v1/booking_requests?id=eq.${encodeURIComponent(requestId)}`;
+      const res = await fetch(url, {
+        method: 'PATCH',
+        headers: {
+          'apikey': SUPABASE_ANON_KEY,
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=minimal'
+        },
+        body: JSON.stringify({ status: 'dismissed' })
+      });
+      if (!res.ok) throw new Error('Failed to dismiss request');
+    }
+  };
+
   /* ------------------------- PUBLIC API (UI uses these) ------------------------- */
   const upsert = (list, o, p) => { if (!o.id) { o.id = uid(p); list.push(o); } else { const i = list.findIndex(x => x.id === o.id); i < 0 ? list.push(o) : (list[i] = o); } persist(); return o; };
   return {
-    today, now, calc, cloud: CLOUD, auth, setPassphrase, clearStoredKey,
+    today, now, calc, cloud: CLOUD, auth, setPassphrase, clearStoredKey, requests,
     on: (n, f) => { hooks[n] = f; },                             // events: 'status' (state, pending), 'change', 'signedout'
     sync: { now: syncNow, status: () => st, pending: () => queue.length },
     settings: () => db.settings, saveSettings: s => { db.settings = { ...db.settings, ...s }; persist(); enqueue('settings', 'up', 'main'); },
