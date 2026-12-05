@@ -15,9 +15,9 @@ const fmtTime = t => {
   return ((+h % 12) || 12) + ':' + m + (+h < 12 ? ' am' : ' pm');
 };
 const waNum = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('60') ? d : '60' + d.replace(/^0/, ''); };
-const wa = (p, text = '') => '[https://wa.me/](https://wa.me/)' + waNum(p) + (text ? '?text=' + encodeURIComponent(text) : '');
-const gmap = a => '[https://www.google.com/maps/search/?api=1&query=](https://www.google.com/maps/search/?api=1&query=)' + encodeURIComponent(a || '');
-const waze = a => '[https://waze.com/ul?q=](https://waze.com/ul?q=)' + encodeURIComponent(a || '') + '&navigate=yes';
+const wa = (p, text = '') => 'https://wa.me/' + waNum(p) + (text ? '?text=' + encodeURIComponent(text) : '');
+const gmap = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a || '');
+const waze = a => 'https://waze.com/ul?q=' + encodeURIComponent(a || '') + '&navigate=yes';
 const cmp = (a, b) => (a.date + a.start).localeCompare(b.date + b.start);
 const num = (d, ks) => { const o = { ...d }; ks.forEach(k => o[k] = +d[k] || 0); return o; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -186,7 +186,7 @@ const r1 = n => Math.round(n * 10) / 10;
 async function geocode(queries) {
   for (const q of [...new Set(queries.filter(Boolean))]) {
     try {
-      const r = await fetch('[https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=my&q=](https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=my&q=)' + encodeURIComponent(q));
+      const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=my&q=' + encodeURIComponent(q));
       if (r.ok) { const j = await r.json(); if (j[0]) return { lat: +j[0].lat, lon: +j[0].lon }; }
     } catch (_) { }
     await sleep(1100);
@@ -194,7 +194,7 @@ async function geocode(queries) {
   return null;
 }
 async function osrmRoute(a, b) {
-  const r = await fetch(`[https://router.project-osrm.org/route/v1/driving/$](https://router.project-osrm.org/route/v1/driving/$){a.lon},${a.lat};${b.lon},${b.lat}?overview=false&steps=true`);
+  const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false&steps=true`);
   const j = await r.json();
   if (j.code !== 'Ok' || !j.routes[0]) throw new Error('no route');
   let tollM = 0;
@@ -202,7 +202,7 @@ async function osrmRoute(a, b) {
   return { km: j.routes[0].distance / 1000, tollKm: tollM / 1000 };
 }
 async function googleRoute(dest, key) {
-  const r = await fetch('[https://routes.googleapis.com/directions/v2:computeRoutes](https://routes.googleapis.com/directions/v2:computeRoutes)', {
+  const r = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'routes.distanceMeters,routes.travelAdvisory.tollInfo' },
     body: JSON.stringify({ origin: { address: ORIGIN_ADDR }, destination: { address: dest }, travelMode: 'DRIVE', extraComputations: ['TOLLS'], regionCode: 'MY' })
@@ -909,15 +909,28 @@ function saveBookingFromForm(form, options = {}) {
   const saved = Store.saveBooking({ ...(old || {}), ...data });
   if (options.close !== false) closeSheet();
   state.activeRequestId = null;
+
+  if (reqId && saved && saved.id) {
+    const ridStr = String(reqId);
+    deletedReq.add(ridStr);
+    state.pendingRequests = (state.pendingRequests || []).filter(x => String(x.id) !== ridStr);
+    const donePromise = (Store.requests && typeof Store.requests.markConverted === 'function')
+      ? Store.requests.markConverted(reqId, saved.clientId, saved.id)
+      : (Store.requests && typeof Store.requests.remove === 'function')
+        ? Store.requests.remove(reqId)
+        : Promise.resolve();
+    donePromise
+      .then(() => {
+        if (Store.requests && typeof Store.requests.remove === 'function') {
+          return Store.requests.remove(reqId).catch(() => {});
+        }
+      })
+      .then(() => refreshPendingRequests(true))
+      .catch(err => { console.warn(err); toast('Booking disimpan, tapi request belum ditanda siap'); });
+  }
+
   render();
   toast(options.toastMsg || (wasQuote && saved.status !== 'inquiry' ? 'Quote → Booking confirmed ✅' : form.dataset.id ? 'Updated' : 'Saved'));
-  if (reqId && saved && saved.id) {
-    deletedReq.add(String(reqId));
-    state.pendingRequests = (state.pendingRequests || []).filter(x => String(x.id) !== String(reqId));
-    Store.requests.markConverted(reqId, saved.clientId, saved.id)
-      .then(() => refreshPendingRequests(true))
-      .catch(err => { console.warn(err); toast('Booking disimpan, tapi request belum ditanda siap'); deletedReq.delete(String(reqId)); });
-  }
   return saved;
 }
 

@@ -14,7 +14,6 @@
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="styles.css">
 <style>
-  /* Login lock: app is hidden until you're logged in */
   body.locked #app, body.locked nav, body.locked .fab, body.locked #syncpill { display: none !important; }
   #login { display: none; min-height: 100vh; align-items: center; justify-content: center; padding: 20px; }
   body.locked #login { display: flex; } #login form { width: 100%; max-width: 380px; padding: 22px; }
@@ -25,7 +24,6 @@
 </head>
 <body class="locked">
 
-<!-- LOGIN (log in only – no sign-up; users are created by you in the Supabase dashboard) -->
 <div id="login">
   <form id="loginForm" class="card">
     <div class="ctr" style="font-size:46px">🧸</div>
@@ -54,20 +52,18 @@
 <div id="toast"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
-<!-- Supabase JS (pinned version; also cached by sw.js for offline start) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="store.js"></script>
 <script src="app.js"></script>
 <script>
-/* Service worker registration + update handling (boot/login logic lives in app.js) */
 if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
   const sheetOpen = () => document.querySelector('#sheet.show');
   const reloadNow = () => { if (reloading) return; reloading = true; location.reload(); };
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController) return;                                  // first install: nothing to refresh
-    if (!sheetOpen()) return reloadNow();                        // never reload while a form is open
+    if (!hadController) return;
+    if (!sheetOpen()) return reloadNow();
     const bar = document.getElementById('updbar'); bar.classList.add('show');
     document.getElementById('updBtn').onclick = reloadNow;
     const iv = setInterval(() => { if (!sheetOpen()) { clearInterval(iv); reloadNow(); } }, 1500);
@@ -77,8 +73,11 @@ if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
       window.__swReg = reg;
       const check = () => reg.update().catch(() => { });
-      check(); setInterval(check, 30 * 60 * 1000);
+      check();
+      setInterval(check, 15 * 60 * 1000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+      window.addEventListener('pageshow', e => { if (e.persisted) check(); });
+      window.addEventListener('focus', check);
     } catch (e) { console.warn('[sw]', e); }
   });
 }
