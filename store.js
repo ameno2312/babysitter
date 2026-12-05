@@ -512,4 +512,3 @@ const Store = (() => {
     wipe: () => { db = { settings: db.settings, clients: [], bookings: [] }; persist(); enqueue('', 'all'); },
   };
 })();
-```[cite: 10]
