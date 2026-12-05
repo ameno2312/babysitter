@@ -47,10 +47,21 @@ const clientKids = c => (c && c.kids && c.kids.length) ? c.kids : parseKids(c &&
 const kidsText = ks => ks.filter(k => k.name).map(k => k.age ? `${k.name} (${k.age})` : k.name).join(', ');
 
 /* ---------------------- date-range & hours helpers ---------------------- */
-const effEndDate = b => (b && b.endDate && b.endDate >= b.date) ? b.endDate : (b && b.date ? b.date : Store.today());
+const readEndDate = (rec, fallbackStart = '') => {
+  const sd = String((rec && (rec.date || rec.req_date)) || fallbackStart || Store.today()).slice(0, 10);
+  const raw = (rec && (rec.endDate || rec.end_date)) || '';
+  if (raw) {
+    const ed = String(raw).slice(0, 10);
+    if (ed >= sd) return ed;
+  }
+  const m = String((rec && rec.notes) || '').match(/\bEnd Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
+  if (m && m[1] >= sd) return m[1];
+  return sd;
+};
+const effEndDate = b => readEndDate(b, b && b.date ? b.date : Store.today());
 const calcRangeHours = m => {
   const sd = m.date || Store.today();
-  const ed = (m.endDate && m.endDate >= sd) ? m.endDate : sd;
+  const ed = readEndDate(m, sd);
   const sM = toMins(m.start), eM = toMins(m.end);
   if (sM === null || eM === null) return 0;
   const dayDiff = Math.max(0, Math.round((new Date(ed + 'T00:00') - new Date(sd + 'T00:00')) / 86400000));
@@ -357,10 +368,7 @@ function findMatchingClient(reqRow) {
 const reqKids = r => (Array.isArray(r.kids) && r.kids.length) ? r.kids.map(k => ({ name: titleCase(k.name), age: k.age || '' })) : parseKids(r.children);
 
 function extractReqEndDate(r) {
-  if (r && r.end_date) return String(r.end_date).slice(0, 10);
-  const m = String((r && r.notes) || '').match(/\bEnd Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
-  if (m) return m[1];
-  return String((r && r.req_date) || Store.today()).slice(0, 10);
+  return readEndDate(r, r && r.req_date ? r.req_date : Store.today());
 }
 
 function reqDateRangeText(r) {
@@ -517,7 +525,7 @@ function viewHomeDetail(ym, monthLabel, mo) {
     else if (type === 'hours') metricLine = `Duration: <b>${k.hours.toFixed(1)}h</b> · Total ${RM(k.total)}`;
     return `<div class="card tap" data-act="editBooking" data-id="${b.id}">
       <div class="row"><b>${esc(cname(c))}</b><span class="badge ${col}">${l}</span></div>
-      <div class="mut">${fmtRange(b.date, b.endDate)} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)}h)</div>
+      <div class="mut">${fmtRange(b.date, readEndDate(b))} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)}h)</div>
       <div class="row" style="margin-top:6px"><span class="mut">${esc(c.children || '')}</span><span>${metricLine}</span></div>
     </div>`;
   }).join('') : `<div class="card empty">No records for ${esc(title.toLowerCase())} in ${esc(monthLabel)}</div>`;
@@ -548,7 +556,7 @@ function viewHome() {
   if (nx) {
     const c = Store.client(nx.clientId) || {}, [l, col] = ST[nx.status], loc = bookingLoc(nx);
     card = `<div class="card hero tap" data-act="editBooking" data-id="${nx.id}"><div class="row"><small>NEXT SESSION · tap untuk butiran</small><span class="badge ${col}">${l}</span></div>
-      <h2>${esc(cname(c))}</h2><div>📅 ${fmtRange(nx.date, nx.endDate)} · ${fmtTime(nx.start)}–${fmtTime(nx.end)}</div>
+      <h2>${esc(cname(c))}</h2><div>📅 ${fmtRange(nx.date, readEndDate(nx))} · ${fmtTime(nx.start)}–${fmtTime(nx.end)}</div>
       <div>👶 ${esc(c.children || '-')}</div><div>📍 ${esc((loc.label ? loc.label + ' · ' : '') + (loc.address || '-'))}</div>
       <div class="dist">${distHtml(loc, nx.clientId)}</div>
       ${nx.outing ? `<div>🎉 Outing / event: ${esc(nx.outing)}</div>` : ''}
@@ -581,7 +589,7 @@ function viewHome() {
 const bCard = b => {
   const c = Store.client(b.clientId) || { parent: '(deleted client)' }, k = calcWithRange(b), [l, col] = ST[b.status];
   return `<div class="card tap" data-act="editBooking" data-id="${b.id}"><div class="row"><b>${esc(cname(c))}</b><span class="badge ${col}">${l}</span></div>
-    <div class="mut">${fmtRange(b.date, b.endDate)} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)</div>
+    <div class="mut">${fmtRange(b.date, readEndDate(b))} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)</div>
     ${locShort(b) ? `<div class="mut">📍 ${esc(locShort(b))}</div>` : ''}
     ${b.outing ? `<div class="mut">🎉 ${esc(b.outing)}</div>` : ''}
     <div class="row"><span class="mut">${esc(c.children || '')}</span><b>${RM(k.total)}</b></div></div>`;
@@ -624,7 +632,7 @@ function viewCalendar() {
       const k = calcWithRange(b), [l, col] = ST[b.status];
       return `<div class="card tap" data-act="editBooking" data-id="${b.id}" style="margin-top:8px">
         <div class="row"><b>${esc(cname(c))}</b><span class="badge ${col}">${l}</span></div>
-        <div class="mut">📅 ${fmtRange(b.date, b.endDate)} · ⏰ ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs) · <b>${RM(k.total)}</b></div>
+        <div class="mut">📅 ${fmtRange(b.date, readEndDate(b))} · ⏰ ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs) · <b>${RM(k.total)}</b></div>
         ${locShort(b) ? `<div class="mut">📍 ${esc(locShort(b))}</div>` : ''}
         ${b.outing ? `<div class="mut">🎉 ${esc(b.outing)}</div>` : ''}
         ${c.children ? `<div class="mut">👶 ${esc(c.children)}</div>` : ''}
@@ -664,7 +672,7 @@ function viewSchedule() {
     return head('Schedule', `${all.filter(b => b.status !== 'cancelled').length} active bookings`) + modeChips + viewCalendar() + '<button class="fab" data-act="newBooking">＋</button>';
   }
   let L = all;
-  const isUp = b => effEndDate(b) + ' ' + b.end >= now;
+  const isUp = b => readEndDate(b) + ' ' + b.end >= now;
   if (state.sched === 'upcoming') L = L.filter(isUp).sort(cmp);
   else if (state.sched === 'past') L = L.filter(b => !isUp(b)).sort(cmp).reverse();
   else L = [...L].sort(cmp).reverse();
@@ -698,6 +706,35 @@ function renderAvailabilityBox(dateStr, startStr, endStr, ignoreId = '', endDate
   </div>`;
 }
 
+function buildConfirmDraftFromQuote(quoteId) {
+  const q = Store.booking(quoteId) || {};
+  const sd = String(q.date || Store.today()).slice(0, 10);
+  const ed = readEndDate(q, sd);
+  const quotedDepo = +q.deposit || 0;
+  const noteWithDepo = quotedDepo > 0 && !/Quoted deposit:/i.test(String(q.notes || ''))
+    ? [String(q.notes || '').trim(), `Quoted deposit: ${RM(quotedDepo)}`].filter(Boolean).join('\n')
+    : (q.notes || '');
+  return {
+    clientId: q.clientId,
+    date: sd,
+    endDate: ed,
+    start: q.start || '09:00',
+    end: q.end || '13:00',
+    rateType: q.rateType || 'hour',
+    rate: q.rate ?? Store.settings().rate,
+    transport: q.transport || 0,
+    overtime: q.overtime || 0,
+    holiday: q.holiday || 0,
+    deposit: 0,
+    status: 'confirmed',
+    locId: q.locId || '',
+    locLabel: q.locLabel || '',
+    locAddress: q.locAddress || '',
+    outing: q.outing || '',
+    notes: noteWithDepo
+  };
+}
+
 function bookingForm(id, status, draftOverride = null) {
   const cs = Store.clients();
   const modeStatus = status || (draftOverride && draftOverride.status) || 'confirmed';
@@ -707,17 +744,18 @@ function bookingForm(id, status, draftOverride = null) {
     return clientForm();
   }
   const defaultDate = (state.sched === 'calendar' && state.calDate) ? state.calDate : Store.today();
-  const base = id ? Store.booking(id) : { clientId: cs[0].id, date: defaultDate, endDate: defaultDate, start: '09:00', end: '13:00', rateType: 'hour', rate: Store.settings().rate, transport: 0, overtime: 0, holiday: 0, deposit: 0, status: modeStatus, notes: '', outing: '' };
+  const rawBase = id ? (Store.booking(id) || {}) : {};
+  const base = id ? { ...rawBase, endDate: readEndDate(rawBase, rawBase.date || defaultDate) } : { clientId: cs[0].id, date: defaultDate, endDate: defaultDate, start: '09:00', end: '13:00', rateType: 'hour', rate: Store.settings().rate, transport: 0, overtime: 0, holiday: 0, deposit: 0, status: modeStatus, notes: '', outing: '' };
   const b = { ...base, ...(draftOverride || {}), status: id ? ((draftOverride && draftOverride.status) || base.status) : modeStatus };
-  if (!b.endDate || b.endDate < b.date) b.endDate = b.date;
+  b.endDate = readEndDate(b, b.date || defaultDate);
   if (!b.clientId || b.clientId === '__new__') b.clientId = cs[0].id;
   const sel = (n, opts, v) => `<select name="${n}">${opts.map(([k, l]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const clientOpts = [...cs.map(c => [c.id, cname(c)]), ['__new__', '＋ New client']];
   const quotes = Store.bookings().filter(q => q.status === 'inquiry').sort(cmp);
-  const fromQuote = !!id && base.status === 'inquiry' && b.status !== 'inquiry';
+  const fromQuote = !!id && rawBase.status === 'inquiry' && b.status !== 'inquiry';
   const picker = (!id && b.status !== 'inquiry' && quotes.length) ? `<div class="mut" style="margin:6px 0">📋 Dah hantar quote? Pilih untuk isi semua butiran automatik:</div>
-    <div class="qlist">${quotes.map(q => { const qc = Store.client(q.clientId) || { parent: '(deleted)' }; return `<button type="button" class="qcard" data-act="useQuote" data-id="${q.id}"><b>${esc(cname(qc))}</b><span>${fmtRange(q.date, q.endDate)}</span><span>${fmtTime(q.start)}–${fmtTime(q.end)}</span><span class="tot">${RM(calcWithRange(q).total)}</span></button>`; }).join('')}</div>` : '';
-  const banner = (id && base.status === 'inquiry')
+    <div class="qlist">${quotes.map(q => { const qc = Store.client(q.clientId) || { parent: '(deleted)' }; return `<button type="button" class="qcard" data-act="useQuote" data-id="${q.id}"><b>${esc(cname(qc))}</b><span>${fmtRange(q.date, readEndDate(q))}</span><span>${fmtTime(q.start)}–${fmtTime(q.end)}</span><span class="tot">${RM(calcWithRange(q).total)}</span></button>`; }).join('')}</div>` : '';
+  const banner = (id && rawBase.status === 'inquiry')
     ? (b.status === 'inquiry'
       ? `<div class="qbanner"><span>📋 Ini masih quote. Dah terima deposit &amp; confirm dengan client?</span><button type="button" class="btn sm" style="width:auto" data-act="setConfirmed">✅ Confirm</button></div>`
       : `<div class="qbanner ok">✅ Booking dari quote – isi jumlah deposit yang dah diterima (kalau ada), lepas tu tekan Save.</div>`)
@@ -803,7 +841,7 @@ const stageOf = b => {
   if (b.invoiceNo) { const k = calcWithRange(b); return k.total > 0 && k.balance <= 0 ? 'paid' : 'unpaid'; }
   return b.status === 'inquiry' ? 'quote' : 'booked';
 };
-const isReady = b => !b.invoiceNo && b.status !== 'inquiry' && (b.status === 'completed' || effEndDate(b) + ' ' + b.end <= Store.now());
+const isReady = b => !b.invoiceNo && b.status !== 'inquiry' && (b.status === 'completed' || readEndDate(b) + ' ' + b.end <= Store.now());
 
 const moneyCard = b => {
   const c = Store.client(b.clientId) || { parent: '(deleted)' }, k = calcWithRange(b), st = stageOf(b), idx = STAGES.indexOf(st), ready = isReady(b);
@@ -824,7 +862,7 @@ const moneyCard = b => {
     st === 'paid' ? `<button class="btn sm mini" data-act="pay" data-id="${b.id}">↩ Undo paid</button>` : ''
   ].join('');
   return `<div class="card"><div class="row"><b>${esc(cname(c))}</b><span class="badge ${badge[1]}">${badge[0]}</span></div>
-    <div class="mut">${b.invoiceNo ? esc(b.invoiceNo) + ' · ' : ''}${fmtRange(b.date, b.endDate)} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)</div>
+    <div class="mut">${b.invoiceNo ? esc(b.invoiceNo) + ' · ' : ''}${fmtRange(b.date, readEndDate(b))} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)</div>
     <div class="steps">${steps}</div>
     <div class="row"><span>Total</span><b>${RM(k.total)}</b></div>
     ${st === 'unpaid' || st === 'paid' ? `<div class="row mut"><span>Received ${RM(k.paid)}</span><span>Balance ${RM(k.balance)}</span></div>` : (k.paid > 0 ? `<div class="row mut"><span>Deposit ${RM(k.paid)}</span><span>Baki ${RM(k.balance)}</span></div>` : '')}
@@ -852,7 +890,7 @@ function viewMoney() {
 
 function convertForm(id) {
   const b = Store.booking(id), c = Store.client(b.clientId) || {};
-  sheet(`<h2>Create invoice</h2><div class="mut">${esc(cname(c))} · ${fmtRange(b.date, b.endDate)}</div>
+  sheet(`<h2>Create invoice</h2><div class="mut">${esc(cname(c))} · ${fmtRange(b.date, readEndDate(b))}</div>
   <div class="card" style="margin:10px 0 0;padding:10px">
     <div class="row"><span class="mut">Start time</span><b>${fmtTime(b.start)}</b></div>
     <div class="row"><span class="mut">Rate</span><b>${RM(b.rate)} ${b.rateType === 'hour' ? '/ hour' : '/ session'}</b></div>
@@ -864,7 +902,7 @@ function convertForm(id) {
 }
 
 function waText(b, forceMode = null) {
-  const c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo;
+  const c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo, ed = readEndDate(b);
   const isQuote = !inv && (forceMode === 'quote' || b.status === 'inquiry');
   const isConfirmation = forceMode === 'confirmation' || (!inv && !isQuote && b.status !== 'inquiry');
   let header = `*QUOTATION* – ${s.name}`;
@@ -886,7 +924,7 @@ function waText(b, forceMode = null) {
     : (k.paid > 0 ? `*Balance due: ${RM(k.balance)}*` : null);
   const L = [
     header, '', `Hi ${cname(c) || 'there'} 😊`, intro, '',
-    `📅 ${fmtRange(b.date, b.endDate)}`,
+    `📅 ${fmtRange(b.date, ed)}`,
     `⏰ ${fmtTime(b.start)} – ${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)`,
     locName(b) ? `📍 Location: ${locName(b)}` : null,
     b.outing ? `🎉 Outing/Event: ${b.outing}` : null,
@@ -941,8 +979,8 @@ function offerInfoForm(id) {
 }
 
 function waRemind(b) {
-  const c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings();
-  return [`Hi ${cname(c) || 'there'} 😊`, `Friendly reminder for *${b.invoiceNo}* (${fmtRange(b.date, b.endDate)}).`, `Balance due: *${RM(k.balance)}*`, '',
+  const c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), ed = readEndDate(b);
+  return [`Hi ${cname(c) || 'there'} 😊`, `Friendly reminder for *${b.invoiceNo}* (${fmtRange(b.date, ed)}).`, `Balance due: *${RM(k.balance)}*`, '',
     ...payLines(s), '', 'Thank you! 🙏'].join('\n');
 }
 
@@ -1009,7 +1047,7 @@ function saveBookingFromForm(form, options = {}) {
 const pdfName = b => (b.invoiceNo ? 'Invoice-' + b.invoiceNo : 'Quote-' + b.date) + '.pdf';
 
 function buildPdf(b) {
-  const c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo, isQuote = !inv && b.status === 'inquiry';
+  const c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo, isQuote = !inv && b.status === 'inquiry', ed = readEndDate(b);
   const clean = t => String(t ?? '').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
   const pe = t => clean(t).replace(/[\\()]/g, '\\$&');
   const W = { ' ': 278, '.': 278, ',': 278, '-': 333, ':': 278, R: 722, M: 833 };
@@ -1039,7 +1077,7 @@ function buildPdf(b) {
   y -= 30; rect(L, y - 6, R - L, 22, '0.95 0.93 0.99');
   txt('Description', L + 6, y, 10, true); rtxt('Amount', R - 6, y, 10, true);
   y -= 26;
-  const rows = [[[`Babysitting - ${fmtRange(b.date, b.endDate)}`, `${fmtTime(b.start)} - ${fmtTime(b.end)}  (${k.hours.toFixed(2)} hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'per session'})`], k.base]];
+  const rows = [[[`Babysitting - ${fmtRange(b.date, ed)}`, `${fmtTime(b.start)} - ${fmtTime(b.end)}  (${k.hours.toFixed(2)} hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'per session'})`], k.base]];
   if (+b.transport) rows.push([['Transport'], +b.transport]);
   if (+b.overtime) rows.push([['Overtime'], +b.overtime]);
   if (+b.holiday) rows.push([['Holiday surcharge'], +b.holiday]);
@@ -1100,14 +1138,14 @@ async function sharePdf(id) {
 }
 
 function invoiceView(id) {
-  const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo, isQuote = !inv && b.status === 'inquiry', loc = bookingLoc(b);
+  const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo, isQuote = !inv && b.status === 'inquiry', loc = bookingLoc(b), ed = readEndDate(b);
   sheet(`<div class="paper">
     <div class="row" style="align-items:flex-start"><div><h2 style="margin:0">${esc(s.name)}</h2><div class="mut">${esc(s.phone)}</div></div>
     <div style="text-align:right"><b>${inv ? esc(b.invoiceNo) : 'QUOTATION'}</b><div class="mut">${fmtDate(inv ? (b.invDate || b.date) : Store.today())}</div>
     <span class="badge ${inv ? PAYCOL[k.pay] : 'lav'}">${inv ? k.pay : 'Quote'}</span></div></div>
     <div class="card" style="margin-top:10px"><b>Bill to: ${esc(cname(c))}</b><div class="mut">${esc(loc.address || c.address || '')}</div>${c.children ? `<div class="mut">Child(ren): ${esc(c.children)}</div>` : ''}</div>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>Item</th><th class="num">Amount</th></tr></thead><tbody>
-    <tr><td>Babysitting · ${fmtRange(b.date, b.endDate)}<br><span class="mut">${fmtTime(b.start)}–${fmtTime(b.end)} · ${k.hours.toFixed(2)} hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'per session'}</span></td><td class="num">${RM(k.base)}</td></tr>
+    <tr><td>Babysitting · ${fmtRange(b.date, ed)}<br><span class="mut">${fmtTime(b.start)}–${fmtTime(b.end)} · ${k.hours.toFixed(2)} hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'per session'}</span></td><td class="num">${RM(k.base)}</td></tr>
     ${+b.transport ? `<tr><td>Transport</td><td class="num">${RM(b.transport)}</td></tr>` : ''}
     ${+b.overtime ? `<tr><td>Overtime</td><td class="num">${RM(b.overtime)}</td></tr>` : ''}
     ${+b.holiday ? `<tr><td>Holiday surcharge</td><td class="num">${RM(b.holiday)}</td></tr>` : ''}
@@ -1267,7 +1305,7 @@ document.addEventListener('click', e => {
   if (a === 'newBooking') { state.activeRequestId = null; return bookingForm(null, 'confirmed'); }
   if (a === 'newQuote') { state.activeRequestId = null; return bookingForm(null, 'inquiry'); }
   if (a === 'editBooking') return bookingForm(id);
-  if (a === 'useQuote' || a === 'confirmQuote') return bookingForm(id, 'confirmed', { status: 'confirmed' });
+  if (a === 'useQuote' || a === 'confirmQuote') return bookingForm(id, 'confirmed', buildConfirmDraftFromQuote(id));
   if (a === 'setConfirmed') { const f = $('#sheet form[data-form="booking"]'); if (f) { f.elements.status.value = 'confirmed'; const bn = t.closest('.qbanner'); if (bn) bn.outerHTML = '<div class="qbanner ok">✅ Status: Confirmed – isi deposit (kalau dah bayar) lepas tu tekan Save.</div>'; updTotals(); } return; }
   if (a === 'remind') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; sendWA(c, waRemind(b)); return; }
   if (a === 'newBookingFor') { closeSheet(); state.tab = 'schedule'; render(); return bookingForm(null, 'confirmed', { clientId: id }); }
