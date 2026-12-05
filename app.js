@@ -320,13 +320,34 @@ const shiftYm = (ym, delta) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 const dayBookings = (dateStr, ignoreId = '') => Store.bookings()
-  .filter(b => b.date === dateStr && b.status !== 'cancelled' && (!ignoreId || b.id !== ignoreId))
+  .filter(b => {
+    if (b.status === 'cancelled' || (ignoreId && b.id === ignoreId)) return false;
+    const sd = String(b.date || '').slice(0, 10);
+    if (!sd) return false;
+    const ed = readEndDate(b, sd);
+    return sd <= dateStr && ed >= dateStr;
+  })
   .sort(cmp);
 
 const calcFreeSlots = (dateStr, ignoreId = '', dayStart = 0, dayEnd = 24 * 60) => {
   const busy = dayBookings(dateStr, ignoreId)
-    .map(b => ({ s: toMins(b.start), e: toMins(b.end), b }))
-    .filter(x => x.s !== null && x.e !== null && x.e > x.s)
+    .map(b => {
+      const sd = String(b.date || '').slice(0, 10);
+      const ed = readEndDate(b, sd);
+      const rawS = toMins(b.start);
+      const rawE = toMins(b.end);
+      if (rawS === null || rawE === null) return null;
+      let s = rawS, e = rawE;
+      if (ed > sd) {
+        if (dateStr === sd) { s = rawS; e = 1440; }
+        else if (dateStr === ed) { s = 0; e = rawE > 0 ? rawE : 1440; }
+        else { s = 0; e = 1440; }
+      } else if (rawE <= rawS) {
+        s = rawS; e = 1440;
+      }
+      return { s, e, b };
+    })
+    .filter(x => x && x.s !== null && x.e !== null && x.e > x.s)
     .sort((a, b) => a.s - b.s);
   const free = [];
   let cursor = dayStart;
@@ -712,7 +733,7 @@ function renderAvailabilityBox(dateStr, startStr, endStr, ignoreId = '', endDate
     ? free.map(([s, e]) => `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534;font-size:12px;font-weight:600;margin:2px 4px 2px 0">${fmtTime(fromMins(s))}–${fmtTime(fromMins(e))}</span>`).join('')
     : `<span class="mut">No free slots (24 hours booked)</span>`;
   const busyHtml = busy.length
-    ? busy.map(x => { const c = Store.client(x.b.clientId) || { parent: '(deleted)' }; return `<div class="mut" style="font-size:12px">• ${fmtTime(x.b.start)}–${fmtTime(x.b.end)} (${esc(cname(c))})</div>`; }).join('')
+    ? busy.map(x => { const c = Store.client(x.b.clientId) || { parent: '(deleted)' }; return `<div class="mut" style="font-size:12px">• ${fmtTime(fromMins(x.s))}–${fmtTime(fromMins(x.e))} (${esc(cname(c))})</div>`; }).join('')
     : `<div class="mut" style="font-size:12px">• No existing bookings on ${fmtDate(dateStr)}</div>`;
   const sMin = toMins(startStr), eMin = toMins(endStr);
   const multiDay = !!(endDateStr && endDateStr > dateStr);
