@@ -722,7 +722,11 @@ function bookingForm(id, status, draftOverride = null) {
       ? `<div class="qbanner"><span>📋 Ini masih quote. Dah terima deposit &amp; confirm dengan client?</span><button type="button" class="btn sm" style="width:auto" data-act="setConfirmed">✅ Confirm</button></div>`
       : `<div class="qbanner ok">✅ Booking dari quote – isi jumlah deposit yang dah diterima (kalau ada), lepas tu tekan Save.</div>`)
     : '';
-  const title = fromQuote ? 'Confirm booking' : id ? 'Edit booking' : b.status === 'inquiry' ? 'New quotation' : 'New booking';
+  const isQuoteForm = b.status === 'inquiry';
+  const depoLabel = isQuoteForm
+    ? `Deposit to pay (RM) <span class="mut">(untuk proceed booking)</span>`
+    : `Deposit paid (RM) <span class="mut">(bila dah bayar)</span>`;
+  const title = fromQuote ? 'Confirm booking' : id ? 'Edit booking' : isQuoteForm ? 'New quotation' : 'New booking';
   sheet(`<h2>${title}</h2>${picker}${banner}
   <form data-form="booking" data-id="${id || ''}">
     <label>Client ${sel('clientId', clientOpts, b.clientId)}</label>
@@ -739,7 +743,7 @@ function bookingForm(id, status, draftOverride = null) {
     <div class="three"><label>Transport <input type="number" step="0.01" inputmode="decimal" name="transport" value="${b.transport}"></label>
       <label>Overtime <input type="number" step="0.01" inputmode="decimal" name="overtime" value="${b.overtime}"></label>
       <label>Holiday <input type="number" step="0.01" inputmode="decimal" name="holiday" value="${b.holiday}"></label></div>
-    <div class="two"><label>Deposit paid (RM) <span class="mut">(bila dah bayar)</span> <input type="number" step="0.01" inputmode="decimal" name="deposit" value="${b.deposit}"></label>
+    <div class="two"><label id="depoLbl">${depoLabel} <input type="number" step="0.01" inputmode="decimal" name="deposit" value="${b.deposit}"></label>
       <label>Status ${sel('status', Object.entries(ST).map(([k, v]) => [k, v[0]]), b.status)}</label></div>
     <label>🎉 Outing / acara istimewa <input name="outing" value="${esc(b.outing || '')}" placeholder="Kosongkan kalau tiada (cth: majlis hari jadi di Sunway Lagoon)"></label>
     <label>Session notes <textarea name="notes" rows="2">${esc(b.notes)}</textarea></label>
@@ -864,8 +868,8 @@ function waText(b, forceMode = null) {
   const isQuote = !inv && (forceMode === 'quote' || b.status === 'inquiry');
   const isConfirmation = forceMode === 'confirmation' || (!inv && !isQuote && b.status !== 'inquiry');
   let header = `*QUOTATION* – ${s.name}`;
-  let intro = 'Thank you for your interest in Babysitter by Ticer Hana. Below is the quote for your requested slot:';
-  let outro = 'Please make a deposit payment to lock/confirm this slot and share the payment receipt here. Thank you! 🙏';
+  let intro = 'Thank you for your interest in Babysitter by Ticer Hana. Here is the quotation for your requested slot:';
+  let outro = 'Kindly pay the deposit to proceed with your booking and share the payment receipt here. Thank you! 🙏';
   if (inv) {
     header = `*INVOICE ${b.invoiceNo}* – ${s.name}`;
     intro = 'Here is the invoice for the babysitting session:';
@@ -877,8 +881,8 @@ function waText(b, forceMode = null) {
   }
   const depositNote = isQuote
     ? (k.paid > 0
-      ? `📌 *Deposit to confirm booking:* ${RM(k.paid)} (Balance upon session: ${RM(k.balance)})`
-      : `📌 *Deposit required to confirm & lock booking slot.* Kindly share payment receipt once paid.`)
+      ? `📌 *Deposit to proceed booking:* *${RM(k.paid)}* (Remaining balance: ${RM(k.balance)})`
+      : `📌 *Deposit required to proceed with booking.* Please share your payment receipt once paid.`)
     : (k.paid > 0 ? `*Balance due: ${RM(k.balance)}*` : null);
   const L = [
     header, '', `Hi ${cname(c) || 'there'} 😊`, intro, '',
@@ -1046,7 +1050,7 @@ function buildPdf(b) {
   txt('Total', 330, y, 11, true); rtxt(RM(k.total), R - 6, y, 11, true);
   if (!isQuote && k.paid > 0) { y -= 17; txt('Paid / deposit', 330, y, 10); rtxt('-' + RM(k.paid), R - 6, y, 10); }
   y -= 24; rect(320, y - 8, R - 320, 26, '0.95 0.93 0.99');
-  txt(isQuote ? (k.paid > 0 ? 'Deposit to confirm' : 'Quote total') : 'Balance due', 330, y, 12, true);
+  txt(isQuote ? (k.paid > 0 ? 'Deposit to proceed' : 'Quote total') : 'Balance due', 330, y, 12, true);
   const fig = isQuote ? (k.paid > 0 ? k.paid : k.total) : k.balance;
   rtxt(RM(fig), R - 6, y, 12, true, (!isQuote && k.balance > 0) ? '0.7 0.14 0.14' : '0.11 0.48 0.27');
   if (inv && k.balance <= 0) txt('PAID', L, y, 22, true, '0.11 0.48 0.27');
@@ -1055,7 +1059,7 @@ function buildPdf(b) {
   txt('Payment details', L + 10, y, 10, true);
   txt(`Bank transfer: ${s.bank} - ${s.acc}`, L + 10, y - 14, 10);
   txt(`Account name: ${s.accName}`, L + 10, y - 28, 10);
-  if (isQuote) txt('Deposit is required to confirm & lock booking slot. Please share receipt.', L + 10, y - 42, 9, false, MUT);
+  if (isQuote) txt('Deposit is required to proceed with booking. Please share receipt.', L + 10, y - 42, 9, false, MUT);
   y -= 78; txt('Terima kasih! Thank you.', L, y, 10, false, MUT);
 
   const content = ops.join('\n');
@@ -1109,7 +1113,7 @@ function invoiceView(id) {
     ${+b.holiday ? `<tr><td>Holiday surcharge</td><td class="num">${RM(b.holiday)}</td></tr>` : ''}
     <tr><td><b>Total</b></td><td class="num"><b>${RM(k.total)}</b></td></tr>
     ${(!isQuote && k.paid > 0) ? `<tr><td>Deposit / payment received</td><td class="num">-${RM(k.paid)}</td></tr>` : ''}
-    ${isQuote ? `<tr><td><b>Deposit to confirm slot</b><br><span class="mut">${k.paid > 0 ? `Balance upon session: ${RM(k.balance)}` : 'Required to lock booking slot & share receipt'}</span></td><td class="num"><b>${k.paid > 0 ? RM(k.paid) : 'Required'}</b></td></tr>` : `<tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr>`}</tbody></table></div>
+    ${isQuote ? `<tr><td><b>Deposit to proceed booking</b><br><span class="mut">${k.paid > 0 ? `Remaining balance: ${RM(k.balance)}` : 'Required to proceed with booking & share receipt'}</span></td><td class="num"><b>${k.paid > 0 ? RM(k.paid) : 'Required'}</b></td></tr>` : `<tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr>`}</tbody></table></div>
     <div class="card"><b>Payment details</b><div>${esc(s.bank)} · ${esc(s.acc)}</div><div>${esc(s.accName)}</div></div></div>
     <div class="btns big"><button class="btn" data-act="sharePdf" data-id="${b.id}">📤 Share PDF (WhatsApp)</button><button class="btn alt" data-act="viewPdf" data-id="${b.id}">👁 View / Save PDF</button></div>
     <div class="btns"><button class="btn sm ok" data-act="waInvoice" data-id="${b.id}">💬 Send WhatsApp</button><button class="btn sm" data-act="copyWA" data-id="${b.id}">📋 Copy text</button></div>
@@ -1170,6 +1174,11 @@ function updTotals() {
   if (!f || !['booking', 'invoice'].includes(f.dataset.form)) return;
   const old = f.dataset.id ? (Store.booking(f.dataset.id) || {}) : {};
   const m = { ...old, ...Object.fromEntries(new FormData(f)) };
+  const dl = $('#depoLbl');
+  if (dl && f.dataset.form === 'booking') {
+    const isQ = m.status === 'inquiry';
+    dl.innerHTML = `${isQ ? `Deposit to pay (RM) <span class="mut">(untuk proceed booking)</span>` : `Deposit paid (RM) <span class="mut">(bila dah bayar)</span>`} <input type="number" step="0.01" inputmode="decimal" name="deposit" value="${esc(m.deposit ?? 0)}">`;
+  }
   const hrs = $('#hrs'), tot = $('#tot');
   if (!m.start || !m.end) { if (hrs) hrs.textContent = ''; if (tot) tot.textContent = ''; return; }
   const k = calcWithRange(m);
@@ -1259,7 +1268,7 @@ document.addEventListener('click', e => {
   if (a === 'newQuote') { state.activeRequestId = null; return bookingForm(null, 'inquiry'); }
   if (a === 'editBooking') return bookingForm(id);
   if (a === 'useQuote' || a === 'confirmQuote') return bookingForm(id, 'confirmed', { status: 'confirmed' });
-  if (a === 'setConfirmed') { const f = $('#sheet form[data-form="booking"]'); if (f) { f.elements.status.value = 'confirmed'; const bn = t.closest('.qbanner'); if (bn) bn.outerHTML = '<div class="qbanner ok">✅ Status: Confirmed – isi deposit (kalau dah bayar) lepas tu tekan Save.</div>'; } return; }
+  if (a === 'setConfirmed') { const f = $('#sheet form[data-form="booking"]'); if (f) { f.elements.status.value = 'confirmed'; const bn = t.closest('.qbanner'); if (bn) bn.outerHTML = '<div class="qbanner ok">✅ Status: Confirmed – isi deposit (kalau dah bayar) lepas tu tekan Save.</div>'; updTotals(); } return; }
   if (a === 'remind') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; sendWA(c, waRemind(b)); return; }
   if (a === 'newBookingFor') { closeSheet(); state.tab = 'schedule'; render(); return bookingForm(null, 'confirmed', { clientId: id }); }
   if (a === 'saveShareWA' || a === 'saveSendInfoWA') {
@@ -1327,6 +1336,7 @@ document.addEventListener('input', e => {
       form.endDate.min = el.value;
       if (!form.endDate.value || form.endDate.value < el.value) form.endDate.value = el.value;
     }
+    if (nm === 'deposit') return;
     updTotals();
     if (form && (nm === 'date' || nm === 'endDate' || nm === 'start' || nm === 'end') && $('#availWrap')) {
       $('#availWrap').innerHTML = renderAvailabilityBox(form.date.value || Store.today(), form.start.value || '', form.end.value || '', form.dataset.id || '', form.endDate ? form.endDate.value : '');
