@@ -393,8 +393,8 @@ function requestsSheet() {
           ${r.notes ? `<div class="mut">🍼 Notes: ${esc(r.notes)}</div>` : ''}
         </div>
         <div class="row" style="margin-top:10px;gap:8px">
-          <button type="button" class="btn sm alt" style="flex:1" data-act="quoteRequest" data-id="${esc(r.id)}">📋 To Quotation</button>
-          <button type="button" class="btn sm ok" style="flex:1" data-act="useRequest" data-id="${esc(r.id)}">Use &amp; Fill Form</button>
+          <button type="button" class="btn sm alt" style="flex:1" data-act="quoteRequest" data-id="${esc(r.id)}">📋 Create Quotation</button>
+          <button type="button" class="btn sm ok" style="flex:1" data-act="useRequest" data-id="${esc(r.id)}">Submit Booking</button>
         </div>
       </div>`;
   }).join('') : `<p class="mut">Tiada permintaan baru buat masa ini.</p>`;
