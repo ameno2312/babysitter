@@ -388,7 +388,7 @@ function requestsSheet() {
           ${r.notes ? `<div class="mut">🍼 Notes: ${esc(r.notes)}</div>` : ''}
         </div>
         <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn alt" data-act="quoteRequest" data-id="${esc(r.id)}">📋 Create Quotation</button>
+          <button type="button" class="btn alt" data-act="quoteRequest" data-id="${esc(r.id)}">📋 To Quotation</button>
           <button type="button" class="btn ok" data-act="useRequest" data-id="${esc(r.id)}">Use &amp; Fill Form</button>
           <button type="button" class="btn del" style="width:auto;margin:0" data-act="removeRequest" data-id="${esc(r.id)}">🗑 Remove</button>
         </div>
@@ -716,8 +716,8 @@ function bookingForm(id, status, draftOverride = null) {
     <div class="qlist">${quotes.map(q => { const qc = Store.client(q.clientId) || { parent: '(deleted)' }; return `<button type="button" class="qcard" data-act="useQuote" data-id="${q.id}"><b>${esc(cname(qc))}</b><span>${fmtRange(q.date, q.endDate)}</span><span>${fmtTime(q.start)}–${fmtTime(q.end)}</span><span class="tot">${RM(calcWithRange(q).total)}</span></button>`; }).join('')}</div>` : '';
   const banner = (id && base.status === 'inquiry')
     ? (b.status === 'inquiry'
-      ? `<div class="qbanner"><span>📋 Ini masih quote. Dah confirm dengan client?</span><button type="button" class="btn sm" style="width:auto" data-act="setConfirmed">✅ Confirm</button></div>`
-      : `<div class="qbanner ok">✅ Booking dari quote – butiran dah diisi. Semak, tambah deposit kalau ada, lepas tu tekan Save.</div>`)
+      ? `<div class="qbanner"><span>📋 Ini masih quote. Dah terima deposit &amp; confirm dengan client?</span><button type="button" class="btn sm" style="width:auto" data-act="setConfirmed">✅ Confirm</button></div>`
+      : `<div class="qbanner ok">✅ Booking dari quote – isi jumlah deposit yang dah diterima (kalau ada), lepas tu tekan Save.</div>`)
     : '';
   const title = fromQuote ? 'Confirm booking' : id ? 'Edit booking' : b.status === 'inquiry' ? 'New quotation' : 'New booking';
   sheet(`<h2>${title}</h2>${picker}${banner}
@@ -736,7 +736,7 @@ function bookingForm(id, status, draftOverride = null) {
     <div class="three"><label>Transport <input type="number" step="0.01" inputmode="decimal" name="transport" value="${b.transport}"></label>
       <label>Overtime <input type="number" step="0.01" inputmode="decimal" name="overtime" value="${b.overtime}"></label>
       <label>Holiday <input type="number" step="0.01" inputmode="decimal" name="holiday" value="${b.holiday}"></label></div>
-    <div class="two"><label>Deposit paid (RM) <input type="number" step="0.01" inputmode="decimal" name="deposit" value="${b.deposit}"></label>
+    <div class="two"><label>Deposit paid (RM) <span class="mut">(bila dah bayar)</span> <input type="number" step="0.01" inputmode="decimal" name="deposit" value="${b.deposit}"></label>
       <label>Status ${sel('status', Object.entries(ST).map(([k, v]) => [k, v[0]]), b.status)}</label></div>
     <label>🎉 Outing / acara istimewa <input name="outing" value="${esc(b.outing || '')}" placeholder="Kosongkan kalau tiada (cth: majlis hari jadi di Sunway Lagoon)"></label>
     <label>Session notes <textarea name="notes" rows="2">${esc(b.notes)}</textarea></label>
@@ -827,7 +827,7 @@ const moneyCard = b => {
 function viewMoney() {
   const all = Store.bookings().filter(b => b.status !== 'cancelled'), by = s => all.filter(b => stageOf(b) === s);
   const asc = a => [...a].sort(cmp), desc = a => [...a].sort(cmp).reverse();
-  const G = { quotes: ['📋 Quotes – tunggu client confirm', asc(by('quote'))], booked: ['📅 Booked – sesi akan datang / siap', asc(by('booked'))], unpaid: ['🧾 Invoice – belum bayar', desc(by('unpaid'))], paid: ['✅ Paid', desc(by('paid'))] };
+  const G = { quotes: ['📋 Quotes – tunggu client confirm & bayar depo', asc(by('quote'))], booked: ['📅 Booked – sesi akan datang / siap', asc(by('booked'))], unpaid: ['🧾 Invoice – belum bayar', desc(by('unpaid'))], paid: ['✅ Paid', desc(by('paid'))] };
   const outstanding = G.unpaid[1].reduce((sum, b) => sum + calcWithRange(b).balance, 0);
   const quoteTotal = G.quotes[1].reduce((sum, b) => sum + calcWithRange(b).total, 0);
   const toInvoice = G.booked[1].filter(isReady).length;
@@ -837,7 +837,7 @@ function viewMoney() {
   const body = keys.filter(k => G[k][1].length).map(k => (f === 'all' ? `<div class="sec"><h3>${G[k][0]} · ${cnt(k)}</h3></div>` : '') + G[k][1].map(moneyCard).join('')).join('')
     || `<div class="card empty">${f === 'all' ? 'Belum ada quote atau booking.<br>Mula dari <b>＋</b> bawah → New Quote 🎈' : 'Tiada rekod di sini 🎈'}</div>`;
   return head('Money', 'Outstanding: ' + RM(outstanding))
-    + `<p class="flowhint">Request → Quotation → Review/Edit → Booking → Invoice → Paid.</p>`
+    + `<p class="flowhint">Request → Quotation → Bayar Depo &amp; Confirm → Booking → Invoice → Paid.</p>`
     + `<div class="grid3">${stat('quotes', 'Quotes', cnt('quotes'), RM(quoteTotal))}${stat('booked', 'Nak invoice', toInvoice, 'sesi dah siap')}${stat('unpaid', 'Belum bayar', RM(outstanding), cnt('unpaid') + ' invoice')}</div>`
     + `<div style="height:12px"></div>` + chips([['all', 'Semua'], ['quotes', `Quotes (${cnt('quotes')})`], ['booked', `Booked (${cnt('booked')})`], ['unpaid', `Unpaid (${cnt('unpaid')})`], ['paid', `Paid (${cnt('paid')})`]], f, 'money')
     + body + '<button class="fab" data-act="newQuote">＋</button>';
@@ -858,10 +858,11 @@ function convertForm(id) {
 
 function waText(b, forceMode = null) {
   const c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo;
-  const isConfirmation = forceMode === 'confirmation' || (!inv && forceMode !== 'quote' && b.status !== 'inquiry');
+  const isQuote = !inv && (forceMode === 'quote' || b.status === 'inquiry');
+  const isConfirmation = forceMode === 'confirmation' || (!inv && !isQuote && b.status !== 'inquiry');
   let header = `*QUOTATION* – ${s.name}`;
   let intro = 'Thank you for your interest in Babysitter by Ticer Hana. Below is the quote for your requested slot:';
-  let outro = 'Kindly let me know if you need any adjustments or have any queries. Thank you! 🙏';
+  let outro = 'Please make a deposit payment to lock/confirm this slot and share the payment receipt here. Thank you! 🙏';
   if (inv) {
     header = `*INVOICE ${b.invoiceNo}* – ${s.name}`;
     intro = 'Here is the invoice for the babysitting session:';
@@ -871,6 +872,11 @@ function waText(b, forceMode = null) {
     intro = 'Your babysitting slot has been confirmed. Here are your booking details:';
     outro = 'Please let me know if there are any changes or questions ahead of the session. Thank you! 🙏';
   }
+  const depositNote = isQuote
+    ? (k.paid > 0
+      ? `📌 *Deposit to confirm booking:* ${RM(k.paid)} (Balance upon session: ${RM(k.balance)})`
+      : `📌 *Deposit required to confirm & lock booking slot.* Kindly share payment receipt once paid.`)
+    : (k.paid > 0 ? `*Balance due: ${RM(k.balance)}*` : null);
   const L = [
     header, '', `Hi ${cname(c) || 'there'} 😊`, intro, '',
     `📅 ${fmtRange(b.date, b.endDate)}`,
@@ -885,8 +891,8 @@ function waText(b, forceMode = null) {
     +b.holiday ? `Holiday surcharge: ${RM(b.holiday)}` : null,
     '',
     `*Total: ${RM(k.total)}*`,
-    k.paid > 0 ? `Paid / deposit: -${RM(k.paid)}` : null,
-    k.paid > 0 ? `*Balance due: ${RM(k.balance)}*` : null,
+    (!isQuote && k.paid > 0) ? `Paid / deposit: -${RM(k.paid)}` : null,
+    depositNote,
     '',
     ...payLines(s),
     '',
@@ -998,7 +1004,7 @@ function saveBookingFromForm(form, options = {}) {
 const pdfName = b => (b.invoiceNo ? 'Invoice-' + b.invoiceNo : 'Quote-' + b.date) + '.pdf';
 
 function buildPdf(b) {
-  const c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo;
+  const c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo, isQuote = !inv && b.status === 'inquiry';
   const clean = t => String(t ?? '').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
   const pe = t => clean(t).replace(/[\\()]/g, '\\$&');
   const W = { ' ': 278, '.': 278, ',': 278, '-': 333, ':': 278, R: 722, M: 833 };
@@ -1037,17 +1043,19 @@ function buildPdf(b) {
     y -= 2; rule(y); y -= 14;
   });
   txt('Total', 330, y, 11, true); rtxt(RM(k.total), R - 6, y, 11, true);
-  if (k.paid > 0) { y -= 17; txt('Paid / deposit', 330, y, 10); rtxt('-' + RM(k.paid), R - 6, y, 10); }
+  if (!isQuote && k.paid > 0) { y -= 17; txt('Paid / deposit', 330, y, 10); rtxt('-' + RM(k.paid), R - 6, y, 10); }
   y -= 24; rect(320, y - 8, R - 320, 26, '0.95 0.93 0.99');
-  txt('Balance due', 330, y, 12, true);
-  rtxt(RM(k.balance), R - 6, y, 12, true, k.balance > 0 ? '0.7 0.14 0.14' : '0.11 0.48 0.27');
+  txt(isQuote ? (k.paid > 0 ? 'Deposit to confirm' : 'Quote total') : 'Balance due', 330, y, 12, true);
+  const fig = isQuote ? (k.paid > 0 ? k.paid : k.total) : k.balance;
+  rtxt(RM(fig), R - 6, y, 12, true, (!isQuote && k.balance > 0) ? '0.7 0.14 0.14' : '0.11 0.48 0.27');
   if (inv && k.balance <= 0) txt('PAID', L, y, 22, true, '0.11 0.48 0.27');
 
-  y -= 50; rect(L, y - 36, R - L, 52, '0.95 0.93 0.99');
+  y -= 48; rect(L, y - 48, R - L, 64, '0.95 0.93 0.99');
   txt('Payment details', L + 10, y, 10, true);
-  txt(`Bank transfer: ${s.bank} - ${s.acc}`, L + 10, y - 15, 10);
-  txt(`Account name: ${s.accName}`, L + 10, y - 29, 10);
-  y -= 66; txt('Terima kasih! Thank you.', L, y, 10, false, MUT);
+  txt(`Bank transfer: ${s.bank} - ${s.acc}`, L + 10, y - 14, 10);
+  txt(`Account name: ${s.accName}`, L + 10, y - 28, 10);
+  if (isQuote) txt('Deposit is required to confirm & lock booking slot. Please share receipt.', L + 10, y - 42, 9, false, MUT);
+  y -= 78; txt('Terima kasih! Thank you.', L, y, 10, false, MUT);
 
   const content = ops.join('\n');
   const objs = [
@@ -1087,7 +1095,7 @@ async function sharePdf(id) {
 }
 
 function invoiceView(id) {
-  const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo, loc = bookingLoc(b);
+  const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo, isQuote = !inv && b.status === 'inquiry', loc = bookingLoc(b);
   sheet(`<div class="paper">
     <div class="row" style="align-items:flex-start"><div><h2 style="margin:0">${esc(s.name)}</h2><div class="mut">${esc(s.phone)}</div></div>
     <div style="text-align:right"><b>${inv ? esc(b.invoiceNo) : 'QUOTATION'}</b><div class="mut">${fmtDate(inv ? (b.invDate || b.date) : Store.today())}</div>
@@ -1099,8 +1107,8 @@ function invoiceView(id) {
     ${+b.overtime ? `<tr><td>Overtime</td><td class="num">${RM(b.overtime)}</td></tr>` : ''}
     ${+b.holiday ? `<tr><td>Holiday surcharge</td><td class="num">${RM(b.holiday)}</td></tr>` : ''}
     <tr><td><b>Total</b></td><td class="num"><b>${RM(k.total)}</b></td></tr>
-    ${k.paid > 0 ? `<tr><td>Deposit / payment received</td><td class="num">-${RM(k.paid)}</td></tr>` : ''}
-    <tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr></tbody></table></div>
+    ${(!isQuote && k.paid > 0) ? `<tr><td>Deposit / payment received</td><td class="num">-${RM(k.paid)}</td></tr>` : ''}
+    ${isQuote ? `<tr><td><b>Deposit to confirm slot</b><br><span class="mut">${k.paid > 0 ? `Balance upon session: ${RM(k.balance)}` : 'Required to lock booking slot & share receipt'}</span></td><td class="num"><b>${k.paid > 0 ? RM(k.paid) : 'Required'}</b></td></tr>` : `<tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr>`}</tbody></table></div>
     <div class="card"><b>Payment details</b><div>${esc(s.bank)} · ${esc(s.acc)}</div><div>${esc(s.accName)}</div></div></div>
     <div class="btns big"><button class="btn" data-act="sharePdf" data-id="${b.id}">📤 Share PDF (WhatsApp)</button><button class="btn alt" data-act="viewPdf" data-id="${b.id}">👁 View / Save PDF</button></div>
     <div class="btns"><button class="btn sm ok" data-act="waInvoice" data-id="${b.id}">💬 Send WhatsApp</button><button class="btn sm" data-act="copyWA" data-id="${b.id}">📋 Copy text</button></div>
@@ -1250,7 +1258,7 @@ document.addEventListener('click', e => {
   if (a === 'newQuote') { state.activeRequestId = null; state.keepRequestOnQuote = false; return bookingForm(null, 'inquiry'); }
   if (a === 'editBooking') return bookingForm(id);
   if (a === 'useQuote' || a === 'confirmQuote') return bookingForm(id, 'confirmed', { status: 'confirmed' });
-  if (a === 'setConfirmed') { const f = $('#sheet form[data-form="booking"]'); if (f) { f.elements.status.value = 'confirmed'; const bn = t.closest('.qbanner'); if (bn) bn.outerHTML = '<div class="qbanner ok">✅ Status: Confirmed – tekan Save untuk jadikan booking.</div>'; } return; }
+  if (a === 'setConfirmed') { const f = $('#sheet form[data-form="booking"]'); if (f) { f.elements.status.value = 'confirmed'; const bn = t.closest('.qbanner'); if (bn) bn.outerHTML = '<div class="qbanner ok">✅ Status: Confirmed – isi deposit (kalau dah bayar) lepas tu tekan Save.</div>'; } return; }
   if (a === 'remind') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; sendWA(c, waRemind(b)); return; }
   if (a === 'newBookingFor') { closeSheet(); state.tab = 'schedule'; render(); return bookingForm(null, 'confirmed', { clientId: id }); }
   if (a === 'saveShareWA' || a === 'saveSendInfoWA') {
