@@ -78,9 +78,15 @@ const calcWithRange = b => {
   const hours = calcRangeHours(b);
   const base = b.rateType === 'hour' ? Math.round(hours * (+b.rate || 0) * 100) / 100 : (+b.rate || 0);
   const total = Math.round((base + (+b.transport || 0) + (+b.overtime || 0) + (+b.holiday || 0)) * 100) / 100;
-  const paid = b.fullyPaid ? total : (+b.deposit || 0);
-  const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
-  const pay = balance <= 0 && total > 0 ? 'Fully Paid' : (paid > 0 ? 'Deposit Paid' : 'Unpaid');
+  const isQuote = b.status === 'inquiry';
+  const depoAmt = +b.deposit || 0;
+  const paid = isQuote ? 0 : (b.fullyPaid ? total : depoAmt);
+  const balance = isQuote
+    ? Math.max(0, Math.round((total - depoAmt) * 100) / 100)
+    : Math.max(0, Math.round((total - paid) * 100) / 100);
+  const pay = isQuote
+    ? 'Unpaid'
+    : (balance <= 0 && total > 0 ? 'Fully Paid' : (paid > 0 ? 'Deposit Paid' : 'Unpaid'));
   return { ...baseCalc, hours, base, total, paid, balance, pay };
 };
 
@@ -964,9 +970,10 @@ function waText(b, forceMode = null) {
     intro = 'Your babysitting slot has been confirmed. Here are your booking details:';
     outro = 'Please let me know if there are any changes or questions ahead of the session. Thank you! 🙏';
   }
+  const depoAmt = +b.deposit || 0;
   const depositNote = isQuote
-    ? (k.paid > 0
-      ? `📌 *Deposit to proceed booking:* *${RM(k.paid)}* (Remaining balance: ${RM(k.balance)})`
+    ? (depoAmt > 0
+      ? `📌 *Deposit to proceed booking:* *${RM(depoAmt)}* (Remaining balance: ${RM(k.balance)})`
       : `📌 *Deposit required to proceed with booking.* Please share your payment receipt once paid.`)
     : (k.paid > 0 ? `*Balance due: ${RM(k.balance)}*` : null);
   const L = [
@@ -1140,8 +1147,9 @@ function buildPdf(b) {
   txt('Total', 330, y, 11, true); rtxt(RM(k.total), R - 6, y, 11, true);
   if (!isQuote && k.paid > 0) { y -= 17; txt('Paid / deposit', 330, y, 10); rtxt('-' + RM(k.paid), R - 6, y, 10); }
   y -= 24; rect(320, y - 8, R - 320, 26, '0.95 0.93 0.99');
-  txt(isQuote ? (k.paid > 0 ? 'Deposit to proceed' : 'Quote total') : 'Balance due', 330, y, 12, true);
-  const fig = isQuote ? (k.paid > 0 ? k.paid : k.total) : k.balance;
+  const depoAmt = +b.deposit || 0;
+  txt(isQuote ? (depoAmt > 0 ? 'Deposit to proceed' : 'Quote total') : 'Balance due', 330, y, 12, true);
+  const fig = isQuote ? (depoAmt > 0 ? depoAmt : k.total) : k.balance;
   rtxt(RM(fig), R - 6, y, 12, true, (!isQuote && k.balance > 0) ? '0.7 0.14 0.14' : '0.11 0.48 0.27');
   if (inv && k.balance <= 0) txt('PAID', L, y, 22, true, '0.11 0.48 0.27');
 
@@ -1190,7 +1198,7 @@ async function sharePdf(id) {
 }
 
 function invoiceView(id) {
-  const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo, isQuote = !inv && b.status === 'inquiry', loc = bookingLoc(b), ed = readEndDate(b);
+  const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = calcWithRange(b), s = Store.settings(), inv = !!b.invoiceNo, isQuote = !inv && b.status === 'inquiry', loc = bookingLoc(b), ed = readEndDate(b), depoAmt = +b.deposit || 0;
   sheet(`<div class="paper">
     <div class="row" style="align-items:flex-start"><div><h2 style="margin:0">${esc(s.name)}</h2><div class="mut">${esc(s.phone)}</div></div>
     <div style="text-align:right"><b>${inv ? esc(b.invoiceNo) : 'QUOTATION'}</b><div class="mut">${fmtDate(inv ? (b.invDate || b.date) : Store.today())}</div>
@@ -1203,7 +1211,7 @@ function invoiceView(id) {
     ${+b.holiday ? `<tr><td>Holiday surcharge</td><td class="num">${RM(b.holiday)}</td></tr>` : ''}
     <tr><td><b>Total</b></td><td class="num"><b>${RM(k.total)}</b></td></tr>
     ${(!isQuote && k.paid > 0) ? `<tr><td>Deposit / payment received</td><td class="num">-${RM(k.paid)}</td></tr>` : ''}
-    ${isQuote ? `<tr><td><b>Deposit to proceed booking</b><br><span class="mut">${k.paid > 0 ? `Remaining balance: ${RM(k.balance)}` : 'Required to proceed with booking & share receipt'}</span></td><td class="num"><b>${k.paid > 0 ? RM(k.paid) : 'Required'}</b></td></tr>` : `<tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr>`}</tbody></table></div>
+    ${isQuote ? `<tr><td><b>Deposit to proceed booking</b><br><span class="mut">${depoAmt > 0 ? `Remaining balance: ${RM(k.balance)}` : 'Required to proceed with booking & share receipt'}</span></td><td class="num"><b>${depoAmt > 0 ? RM(depoAmt) : 'Required'}</b></td></tr>` : `<tr><td><b>Balance due</b></td><td class="num"><b>${RM(k.balance)}</b></td></tr>`}</tbody></table></div>
     <div class="card"><b>Payment details</b><div>${esc(s.bank)} · ${esc(s.acc)}</div><div>${esc(s.accName)}</div></div></div>
     <div class="btns big"><button class="btn" data-act="sharePdf" data-id="${b.id}">📤 Share PDF (WhatsApp)</button><button class="btn alt" data-act="viewPdf" data-id="${b.id}">👁 View / Save PDF</button></div>
     <div class="btns"><button class="btn sm ok" data-act="waInvoice" data-id="${b.id}">💬 Send WhatsApp</button><button class="btn sm" data-act="copyWA" data-id="${b.id}">📋 Copy text</button></div>
@@ -1264,16 +1272,24 @@ function updTotals() {
   if (!f || !['booking', 'invoice'].includes(f.dataset.form)) return;
   const old = f.dataset.id ? (Store.booking(f.dataset.id) || {}) : {};
   const m = { ...old, ...Object.fromEntries(new FormData(f)) };
+  const isQ = m.status === 'inquiry';
   const dl = $('#depoLbl');
   if (dl && f.dataset.form === 'booking') {
-    const isQ = m.status === 'inquiry';
     dl.innerHTML = `${isQ ? `Deposit to pay (RM) <span class="mut">(untuk proceed booking)</span>` : `Deposit paid (RM) <span class="mut">(bila dah bayar)</span>`} <input type="number" step="0.01" inputmode="decimal" name="deposit" value="${esc(m.deposit ?? 0)}">`;
   }
   const hrs = $('#hrs'), tot = $('#tot');
   if (!m.start || !m.end) { if (hrs) hrs.textContent = ''; if (tot) tot.textContent = ''; return; }
   const k = calcWithRange(m);
+  const depoAmt = +m.deposit || 0;
   if (hrs) hrs.innerHTML = `⏱ Total hours: <b>${k.hours.toFixed(2)} hrs</b>`;
-  if (tot) tot.innerHTML = `💰 Total charge: <b>${RM(k.total)}</b><br><span class="mut">Balance ${RM(k.balance)}</span> <span class="badge ${PAYCOL[k.pay]}">${k.pay}</span>`;
+  if (tot) {
+    if (isQ) {
+      const subLine = depoAmt > 0 ? `Deposit to pay ${RM(depoAmt)} · Baki ${RM(k.balance)}` : `Balance ${RM(k.balance)}`;
+      tot.innerHTML = `💰 Total charge: <b>${RM(k.total)}</b><br><span class="mut">${subLine}</span> <span class="badge red">Unpaid</span>`;
+    } else {
+      tot.innerHTML = `💰 Total charge: <b>${RM(k.total)}</b><br><span class="mut">Balance ${RM(k.balance)}</span> <span class="badge ${PAYCOL[k.pay]}">${k.pay}</span>`;
+    }
+  }
 }
 
 document.addEventListener('click', e => {
@@ -1426,7 +1442,7 @@ document.addEventListener('input', e => {
       form.endDate.min = el.value;
       if (!form.endDate.value || form.endDate.value < el.value) form.endDate.value = el.value;
     }
-    if (nm === 'deposit') return;
+    if (nm === 'deposit') { updTotals(); return; }
     updTotals();
     if (form && (nm === 'date' || nm === 'endDate' || nm === 'start' || nm === 'end') && $('#availWrap')) {
       $('#availWrap').innerHTML = renderAvailabilityBox(form.date.value || Store.today(), form.start.value || '', form.end.value || '', form.dataset.id || '', form.endDate ? form.endDate.value : '');
