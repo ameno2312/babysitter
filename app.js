@@ -834,7 +834,7 @@ function bookingForm(id, status, draftOverride = null) {
     <div class="three"><label>Transport <input type="number" step="0.01" inputmode="decimal" name="transport" value="${b.transport}"></label>
       <label>Overtime <input type="number" step="0.01" inputmode="decimal" name="overtime" value="${b.overtime}"></label>
       <label>Holiday <input type="number" step="0.01" inputmode="decimal" name="holiday" value="${b.holiday}"></label></div>
-    <div class="two"><label id="depoLbl">${depoLabel} <input type="number" step="0.01" inputmode="decimal" name="deposit" value="${b.deposit}"></label>
+    <div class="two"><label id="depoLbl"><span id="depoLblText">${depoLabel}</span> <input type="number" step="0.01" inputmode="decimal" name="deposit" value="${b.deposit}"></label>
       <label>Status ${sel('status', Object.entries(ST).map(([k, v]) => [k, v[0]]), b.status)}</label></div>
     <label>🎉 Outing / acara istimewa <input name="outing" value="${esc(b.outing || '')}" placeholder="Kosongkan kalau tiada (cth: majlis hari jadi di Sunway Lagoon)"></label>
     <label>Session notes <textarea name="notes" rows="2">${esc(b.notes)}</textarea></label>
@@ -1273,9 +1273,11 @@ function updTotals() {
   const old = f.dataset.id ? (Store.booking(f.dataset.id) || {}) : {};
   const m = { ...old, ...Object.fromEntries(new FormData(f)) };
   const isQ = m.status === 'inquiry';
-  const dl = $('#depoLbl');
-  if (dl && f.dataset.form === 'booking') {
-    dl.innerHTML = `${isQ ? `Deposit to pay (RM) <span class="mut">(untuk proceed booking)</span>` : `Deposit paid (RM) <span class="mut">(bila dah bayar)</span>`} <input type="number" step="0.01" inputmode="decimal" name="deposit" value="${esc(m.deposit ?? 0)}">`;
+  const dlText = $('#depoLblText');
+  if (dlText && f.dataset.form === 'booking') {
+    dlText.innerHTML = isQ
+      ? `Deposit to pay (RM) <span class="mut">(untuk proceed booking)</span>`
+      : `Deposit paid (RM) <span class="mut">(bila dah bayar)</span>`;
   }
   const hrs = $('#hrs'), tot = $('#tot');
   if (!m.start || !m.end) { if (hrs) hrs.textContent = ''; if (tot) tot.textContent = ''; return; }
