@@ -21,7 +21,7 @@
   .opt{font-weight:400;color:var(--mut)}
   input,select,textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:0 14px;min-height:52px;-webkit-appearance:none;appearance:none}
   textarea{padding:12px 14px;min-height:96px;resize:vertical}
-  select{background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238b8399' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 16px center;padding-right:40px}
+  select{background:#fff url("data:image/svg+xml,%3Csvg xmlns='[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238b8399' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 16px center;padding-right:40px}
   input[type=date]{display:block;text-align:left}
   input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 4px #a98be82e}
   .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two>*{min-width:0}
@@ -52,7 +52,7 @@
 <body>
 <header>
   <h1>Booking Request 🧸</h1>
-  <p>Semak slot kosong &amp; hantar butiran. Ticer Hana akan hubungi anda di WhatsApp.</p>
+  <p>Semak slot kosong (24 jam) &amp; hantar butiran. Ticer Hana akan hubungi anda di WhatsApp.</p>
 </header>
 
 <div class="wrap">
@@ -60,8 +60,8 @@
     <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 
     <section class="card">
-      <h2><span class="num">1</span> Tarikh &amp; masa</h2>
-      <p class="hint">Pilih tarikh dan masa untuk semak ketersediaan slot.</p>
+      <h2><span class="num">1</span> Tarikh &amp; masa (24 jam)</h2>
+      <p class="hint">Hanya masa yang masih kosong (tiada booking) ditunjukkan.</p>
       <label class="f" for="reqDate">Tarikh *</label>
       <input type="date" id="reqDate" name="req_date" required>
       <div class="two">
@@ -142,18 +142,25 @@
 </div></div>
 
 <script>
-const SB_URL = 'https://wopmgjwgvcijaxkdiwgu.supabase.co';
+const SB_URL = '[https://wopmgjwgvcijaxkdiwgu.supabase.co](https://wopmgjwgvcijaxkdiwgu.supabase.co)';
 const SB_KEY = 'sb_publishable_8TLdde97BQd_j--zVRJ1Lw_0LXAgFVx';
 const H = () => ({ apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' });
 const $ = s => document.querySelector(s);
 const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/* ---------- helpers ---------- */
 const titleCase = s => String(s || '').trim().replace(/\s+/g, ' ').split(' ')
   .map(w => (w === w.toUpperCase() && w.length > 3 ? w.toLowerCase() : w)).join(' ')
   .replace(/(^|[\s\-(])(\p{Ll})/gu, (m, a, b) => a + b.toUpperCase());
-const toM = t => { const [h, m] = String(t || '00:00').slice(0, 5).split(':').map(Number); return h * 60 + m; };
-const fmt12 = t => { const [h, m] = String(t || '00:00').slice(0, 5).split(':').map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+const toM = t => {
+  if (t === '24:00') return 1440;
+  const [h, m] = String(t || '00:00').slice(0, 5).split(':').map(Number);
+  return h * 60 + m;
+};
+const fmt12 = t => {
+  if (t === '24:00') return '12:00 am';
+  const [h, m] = String(t || '00:00').slice(0, 5).split(':').map(Number);
+  return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+};
 const fmtDateMY = iso => {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
   const [y, m, d] = iso.split('-');
@@ -161,10 +168,10 @@ const fmtDateMY = iso => {
 };
 const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-/* ---------- time slots (every 30 min, 7:00 am - 10:00 pm) ---------- */
+/* 24 hours: 00:00 (12:00 am) to 24:00 (12:00 am next day), every 30 min */
 const times = [];
-for (let m = 7 * 60; m <= 22 * 60; m += 30) {
-  times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+for (let m = 0; m <= 24 * 60; m += 30) {
+  times.push(m === 1440 ? '24:00' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
 }
 let busy = [];
 const free = (s, e) => e > s && !busy.some(b => s < b.e && e > b.s);
@@ -175,25 +182,13 @@ function getRangeStatus() {
   const eVal = $('#endSel').value;
   const dLabel = fmtDateMY(d);
 
-  if (!d) {
-    return { type: 'info', text: 'Pilih tarikh untuk semak ketersediaan slot.' };
-  }
-
-  const hasAnyStart = times.some(t => times.some(x => toM(x) > toM(t) && free(toM(t), toM(x))));
-  if (!hasAnyStart) {
-    return { type: 'err', text: `❌ Tiada slot kosong pada ${dLabel}. Sila pilih tarikh lain.` };
-  }
-
-  if (!sVal || !eVal) {
-    return { type: 'err', text: `❌ Tiada slot kosong untuk masa yang dipilih pada ${dLabel}.` };
-  }
-
-  const sMin = toM(sVal);
-  const eMin = toM(eVal);
-  if (!free(sMin, eMin)) {
-    return { type: 'err', text: `❌ Tiada slot kosong bagi ${fmt12(sVal)} – ${fmt12(eVal)} pada ${dLabel}.` };
-  }
-
+  if (!d) return { type: 'info', text: 'Pilih tarikh untuk semak ketersediaan slot.' };
+  const hasAnyStart = times.slice(0, -1).some(t => times.some(x => toM(x) > toM(t) && free(toM(t), toM(x))));
+  if (!hasAnyStart) return { type: 'err', text: `❌ Tiada slot kosong (24 jam) pada ${dLabel}.` };
+  if (!sVal || !eVal) return { type: 'err', text: `❌ Tiada slot kosong untuk masa yang dipilih pada ${dLabel}.` };
+  const sMin = toM(sVal), eMin = toM(eVal);
+  if (eMin <= sMin) return { type: 'err', text: '❌ Masa tamat mesti selepas masa mula.' };
+  if (!free(sMin, eMin)) return { type: 'err', text: `❌ Tiada slot kosong bagi ${fmt12(sVal)} – ${fmt12(eVal)} pada ${dLabel}.` };
   return { type: 'ok', text: `✅ Ada slot kosong: ${fmt12(sVal)} – ${fmt12(eVal)} pada ${dLabel}.` };
 }
 
@@ -207,7 +202,7 @@ function updateSlotSummary() {
 
 function refreshTimes() {
   const ss = $('#startSel'), prev = ss.value;
-  const starts = times.filter(t => times.some(x => toM(x) > toM(t) && free(toM(t), toM(x))));
+  const starts = times.slice(0, -1).filter(t => times.some(x => toM(x) > toM(t) && free(toM(t), toM(x))));
   ss.innerHTML = starts.length
     ? starts.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
     : '<option value="">Tiada slot</option>';
@@ -217,20 +212,16 @@ function refreshTimes() {
 
 function refreshEnds() {
   const s = $('#startSel').value, es = $('#endSel'), prev = es.value;
-  if (!s) {
-    es.innerHTML = '<option value="">-</option>';
-    updateSlotSummary();
-    return;
-  }
-  const startMin = toM(s);
-  const ends = times.filter(t => free(startMin, toM(t)));
+  if (!s) { es.innerHTML = '<option value="">-</option>'; updateSlotSummary(); return; }
+  const sMin = toM(s);
+  const ends = times.filter(t => free(sMin, toM(t)));
   es.innerHTML = ends.length
     ? ends.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
     : '<option value="">-</option>';
   if (ends.includes(prev)) {
     es.value = prev;
   } else {
-    const twoHr = ends.find(t => toM(t) >= startMin + 120);
+    const twoHr = ends.find(t => toM(t) >= sMin + 120);
     es.value = twoHr || ends[ends.length - 1] || '';
   }
   updateSlotSummary();
@@ -257,7 +248,6 @@ async function loadBusy(d) {
   refreshTimes();
 }
 
-/* ---------- children rows: name + age (separate fields) ---------- */
 function addKid() {
   const wrap = $('#kids');
   if (wrap.children.length >= 6) return;
@@ -281,7 +271,6 @@ const readKids = () => [...document.querySelectorAll('#kids .kid')].map(r => {
   return n ? { name: n, age: a ? `${a} ${u}` : '' } : null;
 }).filter(Boolean);
 
-/* ---------- toggles & mobile keyboard scroll ---------- */
 document.querySelectorAll('[name=outing]').forEach(r => r.addEventListener('change', () => {
   $('#outWrap').classList.toggle('show', document.querySelector('[name=outing]:checked').value === 'Yes');
 }));
@@ -301,7 +290,6 @@ document.addEventListener('focusin', e => {
   }
 });
 
-/* ---------- submit ---------- */
 const NEW_COLS = ['race', 'kids', 'outing', 'outing_details'];
 async function insert(payload) {
   const r = await fetch(`${SB_URL}/rest/v1/booking_requests`, {
@@ -315,20 +303,20 @@ async function insert(payload) {
 $('#reqForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, btn = $('#submitBtn'), msg = $('#formMsg');
-  msg.className = 'msg';
-  msg.textContent = '';
+  msg.className = 'msg'; msg.textContent = '';
   if (f.website.value) return;
 
   const fd = new FormData(f), kids = readKids();
   const digits = String(fd.get('phone') || '').replace(/\D/g, '');
   const startV = fd.get('start_time'), endV = fd.get('end_time');
   const fail = (t, el) => {
-    msg.className = 'msg err';
-    msg.textContent = t;
+    msg.className = 'msg err'; msg.textContent = t;
     if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus && el.focus(); }
   };
 
-  if (!startV || !endV || !free(toM(startV), toM(endV))) return fail('Slot masa tidak tersedia. Sila pilih masa lain.', $('#startSel'));
+  if (!startV || !endV || toM(endV) <= toM(startV) || !free(toM(startV), toM(endV))) {
+    return fail('Tiada slot kosong untuk masa yang dipilih. Sila pilih masa lain.', $('#startSel'));
+  }
   if (!String(fd.get('parent_name')).trim()) return fail('Sila isi nama.', $('#parent'));
   if (digits.length < 9) return fail('No. WhatsApp tidak sah.', $('#phone'));
   if (!fd.get('race')) return fail('Sila pilih bangsa.', $('#race'));
@@ -347,7 +335,7 @@ $('#reqForm').addEventListener('submit', async e => {
     location: String(fd.get('location')).trim(),
     req_date: fd.get('req_date'),
     start_time: startV,
-    end_time: endV,
+    end_time: endV === '24:00' ? '23:59' : endV,
     children: kids.map(k => k.age ? `${k.name} (${k.age})` : k.name).join(', '),
     kids,
     race: fd.get('race'),
@@ -359,8 +347,7 @@ $('#reqForm').addEventListener('submit', async e => {
     status: 'pending'
   };
 
-  btn.disabled = true;
-  btn.textContent = 'Menghantar…';
+  btn.disabled = true; btn.textContent = 'Menghantar…';
   try {
     try {
       await insert(payload);
@@ -384,34 +371,21 @@ $('#reqForm').addEventListener('submit', async e => {
       📍 ${esc(payload.location)}
       ${payload.outing === 'Yes' ? `<br>🎉 Outing: ${esc(payload.outing_details || 'Ya')}` : ''}
     `;
-    f.style.display = 'none';
-    $('#bar').style.display = 'none';
-    $('#done').style.display = 'block';
+    f.style.display = 'none'; $('#bar').style.display = 'none'; $('#done').style.display = 'block';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
     console.error(err);
     fail('Gagal menghantar. Cuba lagi, atau WhatsApp Ticer terus.');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Hantar Permintaan';
-  }
+  } finally { btn.disabled = false; btn.textContent = 'Hantar Permintaan'; }
 });
 
 $('#again').onclick = () => {
   const d = rd.value, f = $('#reqForm');
-  f.reset();
-  $('#kids').innerHTML = '';
-  addKid();
-  rd.value = d;
-  $('#outWrap').classList.remove('show');
-  $('#adultWrap').classList.add('show');
-  $('#formMsg').className = 'msg';
-  $('#formMsg').textContent = '';
-  f.style.display = '';
-  $('#bar').style.display = '';
-  $('#done').style.display = 'none';
-  loadBusy(d);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  f.reset(); $('#kids').innerHTML = ''; addKid(); rd.value = d;
+  $('#outWrap').classList.remove('show'); $('#adultWrap').classList.add('show');
+  $('#formMsg').className = 'msg'; $('#formMsg').textContent = '';
+  f.style.display = ''; $('#bar').style.display = ''; $('#done').style.display = 'none';
+  loadBusy(d); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
 addKid();
