@@ -266,31 +266,44 @@ const Store = (() => {
   (async () => { await decryptAllLocalClients(false); })();       // decrypt cached ciphertext on boot (no popup)
 
   /* ---- row mapping: app objects <-> Supabase rows (invoice lives in `invoices`) ---- */
+  const extractEndDate = (row, fallbackStart) => {
+    const sd = String(fallbackStart || '').slice(0, 10);
+    const direct = String(row?.end_date ?? row?.endDate ?? '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(direct) && (!sd || direct >= sd)) return direct;
+    const m = String(row?.notes || '').match(/\bEnd Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
+    if (m && (!sd || m[1] >= sd)) return m[1];
+    return sd;
+  };
+
   const M = {
     c: c => { const o = { id: c.id, locations: c.locations || [], locEnc: c.locEnc || '', kids: c.kids || [], kidsEnc: c.kidsEnc || '' }; CLIENT_SECRET_FIELDS.forEach(f => o[f] = c[f] || ''); return o; },
     fromC: r => { const o = { id: r.id, locations: r.locations ?? [], kids: r.kids ?? [] }; CLIENT_SECRET_FIELDS.forEach(f => o[f] = r[f] || ''); return o; },
-    b: b => ({ id: b.id, clientId: b.clientId, date: b.date, start: b.start, end: b.end, rateType: b.rateType || 'hour', rate: +b.rate || 0, transport: +b.transport || 0, overtime: +b.overtime || 0, holiday: +b.holiday || 0, deposit: +b.deposit || 0, status: b.status, notes: b.notes || '', outing: b.outing || '', location_id: b.locId || '', location_label: b.locLabel || '', location_address: b.locAddress || '' }),
+    b: b => ({ id: b.id, clientId: b.clientId, date: b.date, end_date: extractEndDate(b, b.date) || null, start: b.start, end: b.end, rateType: b.rateType || 'hour', rate: +b.rate || 0, transport: +b.transport || 0, overtime: +b.overtime || 0, holiday: +b.holiday || 0, deposit: +b.deposit || 0, status: b.status, notes: b.notes || '', outing: b.outing || '', location_id: b.locId || '', location_label: b.locLabel || '', location_address: b.locAddress || '' }),
     i: b => ({ booking_id: b.id, invoice_no: b.invoiceNo, invoice_date: b.invDate || b.date, fully_paid: !!b.fullyPaid }),
-    fromB: (r, iv) => ({
-      id: r.id,
-      clientId: r.clientId ?? r.client_id ?? '',
-      date: String(r.date ?? r.session_date ?? ''),
-      start: String(r.start ?? r.start_time ?? '09:00'),
-      end: String(r.end ?? r.end_time ?? '17:00'),
-      rateType: r.rateType ?? r.rate_type ?? 'hour',
-      rate: +(r.rate ?? 0),
-      transport: +(r.transport ?? 0),
-      overtime: +(r.overtime ?? 0),
-      holiday: +(r.holiday ?? 0),
-      deposit: +(r.deposit ?? 0),
-      status: r.status || 'confirmed',
-      notes: r.notes || '',
-      outing: r.outing || '',
-      locId: r.location_id || '',
-      locLabel: r.location_label || '',
-      locAddress: r.location_address || '',
-      ...(iv ? { invoiceNo: iv.invoice_no, invDate: iv.invoice_date, fullyPaid: iv.fully_paid } : {})
-    }),
+    fromB: (r, iv) => {
+      const startDate = String(r.date ?? r.session_date ?? '');
+      return {
+        id: r.id,
+        clientId: r.clientId ?? r.client_id ?? '',
+        date: startDate,
+        endDate: extractEndDate(r, startDate),
+        start: String(r.start ?? r.start_time ?? '09:00'),
+        end: String(r.end ?? r.end_time ?? '17:00'),
+        rateType: r.rateType ?? r.rate_type ?? 'hour',
+        rate: +(r.rate ?? 0),
+        transport: +(r.transport ?? 0),
+        overtime: +(r.overtime ?? 0),
+        holiday: +(r.holiday ?? 0),
+        deposit: +(r.deposit ?? 0),
+        status: r.status || 'confirmed',
+        notes: r.notes || '',
+        outing: r.outing || '',
+        locId: r.location_id || '',
+        locLabel: r.location_label || '',
+        locAddress: r.location_address || '',
+        ...(iv ? { invoiceNo: iv.invoice_no, invDate: iv.invoice_date, fullyPaid: iv.fully_paid } : {})
+      };
+    },
   };
 
   /* ============================ SUPABASE SYNC ============================ */
@@ -499,3 +512,4 @@ const Store = (() => {
     wipe: () => { db = { settings: db.settings, clients: [], bookings: [] }; persist(); enqueue('', 'all'); },
   };
 })();
+```[cite: 10]

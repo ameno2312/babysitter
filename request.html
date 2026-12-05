@@ -206,6 +206,15 @@ function enumerateDates(startIso, endIso) {
   return out;
 }
 
+function extractEndDateFromRow(row, fallbackStart) {
+  const sd = String(fallbackStart || '').slice(0, 10);
+  const direct = String(row.end_date || row.endDate || '').slice(0, 10);
+  if (direct && /^\d{4}-\d{2}-\d{2}$/.test(direct) && direct >= sd) return direct;
+  const m = String(row.notes || '').match(/\bEnd Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
+  if (m && m[1] >= sd) return m[1];
+  return sd;
+}
+
 /* ---------- time slots (every 30 min, 12:00 am - 11:30 pm start, up to 12:00 am end) ---------- */
 const times = [];
 for (let m = 0; m <= 24 * 60; m += 30) {
@@ -216,6 +225,38 @@ const startTimes = times.slice(0, -1);
 // busyByDate: { '2026-12-05': [{ s, e }], '2026-12-06': [{ s, e }] }
 let busyByDate = {};
 let busyReqId = 0;
+
+function addBusyIntervalToMap(map, rowStart, rowEnd, startMins, endMins) {
+  const sd = String(rowStart || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sd)) return;
+  const ed = extractEndDateFromRow({ end_date: rowEnd, date: sd }, sd);
+  if (Number.isNaN(startMins) || Number.isNaN(endMins)) return;
+
+  const spanDates = enumerateDates(sd, ed);
+  if (!spanDates.length) return;
+
+  if (spanDates.length === 1) {
+    const d = spanDates[0];
+    if (!map[d]) map[d] = [];
+    if (endMins > startMins) {
+      map[d].push({ s: startMins, e: endMins });
+    } else if (endMins < startMins) {
+      map[d].push({ s: startMins, e: 1440 });
+    }
+    return;
+  }
+
+  spanDates.forEach((d, idx) => {
+    if (!map[d]) map[d] = [];
+    if (idx === 0) {
+      map[d].push({ s: startMins, e: 1440 });
+    } else if (idx === spanDates.length - 1) {
+      map[d].push({ s: 0, e: Math.max(endMins, 1440) });
+    } else {
+      map[d].push({ s: 0, e: 1440 });
+    }
+  });
+}
 
 function getSelectedAbsRange(sVal, eVal) {
   const dStart = $('#reqDate').value;
@@ -288,7 +329,6 @@ function canStartAt(startMins) {
     return false;
   }
 
-  // Untuk tarikh tamat hari berikutnya atau lebih, semak sekurang-kurangnya satu masa tamat pada hari tamat
   for (const t of times) {
     const absEnd = dayDiff * 1440 + toM(t);
     if (absEnd <= absStart) continue;
@@ -408,6 +448,33 @@ function refreshEnds() {
   validateSelection();
 }
 
+async function fetchBusyFromView(dates) {
+  const inList = dates.map(d => `"${d}"`).join(',');
+  const url = `${SB_URL}/rest/v1/public_busy_slots?select=*&req_date=in.(${encodeURIComponent(inList)})`;
+  const r = await fetch(url, { headers: H(), cache: 'no-store' });
+  if (!r.ok) return [];
+  const rows = await r.json();
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function fetchBusyFromBookings(dStart, dEnd) {
+  const params = new URLSearchParams({
+    select: 'date,end_date,start,end,status,notes',
+    status: 'neq.cancelled',
+    date: `lte.${dEnd}`
+  });
+  const url = `${SB_URL}/rest/v1/bookings?${params.toString()}`;
+  const r = await fetch(url, { headers: H(), cache: 'no-store' });
+  if (!r.ok) return [];
+  const rows = await r.json();
+  return (Array.isArray(rows) ? rows : []).filter(b => {
+    const bd = String(b.date || '').slice(0, 10);
+    if (!bd) return false;
+    const be = extractEndDateFromRow(b, bd);
+    return bd <= dEnd && be >= dStart;
+  });
+}
+
 async function loadBusyForDates(dStart, dEnd) {
   const reqNum = ++busyReqId;
   busyByDate = {};
@@ -420,24 +487,28 @@ async function loadBusyForDates(dStart, dEnd) {
   $('#slotStatus').style.color = '';
 
   try {
-    const inList = dates.map(d => `"${d}"`).join(',');
-    const url = `${SB_URL}/rest/v1/public_busy_slots?select=*&req_date=in.(${encodeURIComponent(inList)})`;
-    const r = await fetch(url, { headers: H(), cache: 'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const rows = await r.json();
-    if (reqNum !== busyReqId) return;
-
     const map = {};
     dates.forEach(d => { map[d] = []; });
 
-    (Array.isArray(rows) ? rows : []).forEach(x => {
+    const [viewRows, bookingRows] = await Promise.all([
+      fetchBusyFromView(dates).catch(() => []),
+      fetchBusyFromBookings(dStart, dEnd || dStart).catch(() => [])
+    ]);
+    if (reqNum !== busyReqId) return;
+
+    viewRows.forEach(x => {
       const rowDate = String(x.req_date || x.date || '').slice(0, 10);
-      if (!rowDate || !map[rowDate]) return;
       const s = parseMins(x.start_time ?? x.start ?? '');
       const e = parseMins(x.end_time ?? x.end ?? '');
-      if (!Number.isNaN(s) && !Number.isNaN(e) && e > s) {
-        map[rowDate].push({ s, e });
-      }
+      if (rowDate) addBusyIntervalToMap(map, rowDate, x.end_date || x.endDate || rowDate, s, e);
+    });
+
+    bookingRows.forEach(b => {
+      const bd = String(b.date || '').slice(0, 10);
+      const be = extractEndDateFromRow(b, bd);
+      const s = parseMins(b.start ?? b.start_time ?? '');
+      const e = parseMins(b.end ?? b.end_time ?? '');
+      if (bd) addBusyIntervalToMap(map, bd, be, s, e);
     });
 
     dates.forEach(d => {
