@@ -54,7 +54,7 @@
 <body>
 <header>
   <h1>Booking Request 🧸</h1>
-  <p>Semak slot kosong &amp; hantar butiran. Ticer Hana akan hubungi anda di WhatsApp.</p>
+  <p>Semak slot kosong (24 jam) &amp; hantar butiran. Ticer Hana akan hubungi anda di WhatsApp.</p>
 </header>
 
 <div class="wrap">
@@ -62,7 +62,7 @@
     <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 
     <section class="card">
-      <h2><span class="num">1</span> Tarikh &amp; masa</h2>
+      <h2><span class="num">1</span> Tarikh &amp; masa (24 jam)</h2>
       <p class="hint">Hanya masa yang masih kosong ditunjukkan.</p>
       <label class="f" for="reqDate">Tarikh *</label>
       <input type="date" id="reqDate" name="req_date" required>
@@ -151,6 +151,7 @@ const titleCase = s => String(s || '').trim().replace(/\s+/g, ' ').split(' ').ma
 function parseMins(val) {
   if (val == null || val === '') return NaN;
   const raw = String(val).trim();
+  if (raw === '24:00' || raw === '24:00:00') return 1440;
   if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(raw)) {
     const [h, m] = raw.split(':').map(Number);
     return h * 60 + m;
@@ -169,6 +170,7 @@ function parseMins(val) {
 
 const toM = t => parseMins(t);
 const fmtMins12 = mins => {
+  if (mins === 1440) return '12:00 am';
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
@@ -182,23 +184,39 @@ const localToday = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-/* ---------- time slots (every 30 min, 7:00 am - 10:00 pm) ---------- */
+/* ---------- 24-hour time slots (every 30 min: 00:00 .. 24:00) ---------- */
 const times = [];
-for (let m = 7 * 60; m <= 22 * 60; m += 30) {
-  times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+for (let m = 0; m <= 24 * 60; m += 30) {
+  times.push(m === 1440 ? '24:00' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
 }
+const startTimes = times.slice(0, -1); // 12:00 am .. 11:30 pm
 
 let busy = [];
 let busyReqId = 0;
 
-// Slot bebas jika end > start dan tidak bertindih dengan mana-mana slot sibuk (termasuk titik sentuh tepi)
+// True if interval [s, e) has no overlap with any busy interval [b.s, b.e)
 const free = (s, e) => !Number.isNaN(s) && !Number.isNaN(e) && e > s && !busy.some(b => s < b.e && e > b.s);
 
+// A start time is valid if there is at least one valid end time after it without crossing a busy block
 function canStartAt(startMins) {
-  return times.some(t => {
+  for (const t of times) {
     const endMins = toM(t);
-    return endMins > startMins && free(startMins, endMins);
-  });
+    if (endMins <= startMins) continue;
+    if (!free(startMins, endMins)) break;
+    return true;
+  }
+  return false;
+}
+
+function getValidEndsFor(startMins) {
+  const valid = [];
+  for (const t of times) {
+    const endMins = toM(t);
+    if (endMins <= startMins) continue;
+    if (!free(startMins, endMins)) break;
+    valid.push(t);
+  }
+  return valid;
 }
 
 function validateSelection() {
@@ -225,7 +243,8 @@ function validateSelection() {
 function refreshTimes() {
   const ss = $('#startSel');
   const prevStart = ss.value;
-  const validStarts = times.filter(t => canStartAt(toM(t)));
+  // Hanya masukkan masa mula yang masih kosong & ada sekurang-kurangnya satu masa tamat kosong
+  const validStarts = startTimes.filter(t => canStartAt(toM(t)));
 
   ss.innerHTML = validStarts.length
     ? validStarts.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
@@ -256,14 +275,8 @@ function refreshEnds() {
   }
 
   const sMin = toM(sVal);
-  // Kumpul semua masa tamat sah selepas sMin sehingga ada slot sibuk menghalang
-  const validEnds = [];
-  for (const t of times) {
-    const eMin = toM(t);
-    if (eMin <= sMin) continue;
-    if (!free(sMin, eMin)) break;
-    validEnds.push(t);
-  }
+  // Hanya masukkan masa tamat selepas sMin yang masih kosong (berhenti jika terkena slot sibuk)
+  const validEnds = getValidEndsFor(sMin);
 
   es.innerHTML = validEnds.length
     ? validEnds.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
@@ -297,8 +310,6 @@ async function loadBusy(d) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const rows = await r.json();
     if (reqNum !== busyReqId) return;
-
-    console.log('[busy-check]', d, rows);
 
     busy = (Array.isArray(rows) ? rows : [])
       .filter(x => {
@@ -408,7 +419,7 @@ $('#reqForm').addEventListener('submit', async e => {
     location: String(fd.get('location')).trim(),
     req_date: fd.get('req_date'),
     start_time: startV,
-    end_time: endV,
+    end_time: endV === '24:00' ? '23:59' : endV,
     children: kids.map(k => k.age ? `${k.name} (${k.age})` : k.name).join(', '),
     kids,
     race: fd.get('race'),
