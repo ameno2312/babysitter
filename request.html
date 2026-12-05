@@ -25,9 +25,7 @@
   input[type=date]{display:block;text-align:left}
   input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 4px #a98be82e}
   .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two>*{min-width:0}
-  .slots{margin-top:10px;font-size:13px}
-  .pill{display:inline-block;padding:5px 11px;border-radius:99px;font-size:12px;font-weight:600;margin:3px 4px 3px 0}
-  .pill.ok{background:#e4f7ec;color:var(--ok)}.pill.busy{background:#fdeaea;color:var(--err)}
+  .slots{margin-top:10px;font-size:14px}
   .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .seg input{position:absolute;opacity:0;pointer-events:none}
   .seg label{display:grid;place-items:center;min-height:52px;border:1.5px solid var(--line);border-radius:14px;font-weight:600;color:var(--mut);background:#fff;cursor:pointer;transition:.15s}
@@ -63,15 +61,14 @@
 
     <section class="card">
       <h2><span class="num">1</span> Tarikh &amp; masa</h2>
-      <p class="hint">Hanya masa yang masih kosong ditunjukkan.</p>
+      <p class="hint">Pilih tarikh dan masa untuk semak ketersediaan slot.</p>
       <label class="f" for="reqDate">Tarikh *</label>
       <input type="date" id="reqDate" name="req_date" required>
       <div class="two">
         <div><label class="f" for="startSel">Mula *</label><select id="startSel" name="start_time" required></select></div>
         <div><label class="f" for="endSel">Tamat *</label><select id="endSel" name="end_time" required></select></div>
       </div>
-      <div class="slots" id="slotStatus">Pilih tarikh untuk semak ketersediaan slot.</div>
-      <div id="slotPills"></div>
+      <div class="slots" id="slotStatus">Pilih tarikh untuk semak slot.</div>
     </section>
 
     <section class="card">
@@ -184,17 +181,17 @@ function getRangeStatus() {
 
   const hasAnyStart = times.some(t => times.some(x => toM(x) > toM(t) && free(toM(t), toM(x))));
   if (!hasAnyStart) {
-    return { type: 'err', text: `Maaf, semua slot pada ${dLabel} sudah penuh. Sila pilih tarikh lain.` };
+    return { type: 'err', text: `❌ Tiada slot kosong pada ${dLabel}. Sila pilih tarikh lain.` };
   }
 
   if (!sVal || !eVal) {
-    return { type: 'err', text: `Tiada slot tamat yang kosong selepas waktu mula yang dipilih pada ${dLabel}.` };
+    return { type: 'err', text: `❌ Tiada slot kosong untuk masa yang dipilih pada ${dLabel}.` };
   }
 
   const sMin = toM(sVal);
   const eMin = toM(eVal);
   if (!free(sMin, eMin)) {
-    return { type: 'err', text: `Slot ${fmt12(sVal)} – ${fmt12(eVal)} pada ${dLabel} bertindih dengan masa penuh. Sila pilih masa lain.` };
+    return { type: 'err', text: `❌ Tiada slot kosong bagi ${fmt12(sVal)} – ${fmt12(eVal)} pada ${dLabel}.` };
   }
 
   return { type: 'ok', text: `✅ Ada slot kosong: ${fmt12(sVal)} – ${fmt12(eVal)} pada ${dLabel}.` };
@@ -206,10 +203,6 @@ function updateSlotSummary() {
   el.textContent = st.text;
   el.style.color = st.type === 'err' ? 'var(--err)' : st.type === 'ok' ? 'var(--ok)' : 'var(--mut)';
   el.style.fontWeight = st.type === 'info' ? '400' : '600';
-
-  $('#slotPills').innerHTML = busy.length
-    ? busy.map(b => `<span class="pill busy">⛔ ${fmt12(b.sStr)} – ${fmt12(b.eStr)}</span>`).join('')
-    : '<span class="pill ok">✅ Tiada slot penuh pada tarikh ini</span>';
 }
 
 function refreshTimes() {
@@ -217,7 +210,7 @@ function refreshTimes() {
   const starts = times.filter(t => times.some(x => toM(x) > toM(t) && free(toM(t), toM(x))));
   ss.innerHTML = starts.length
     ? starts.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
-    : '<option value="">Penuh</option>';
+    : '<option value="">Tiada slot</option>';
   if (starts.includes(prev)) ss.value = prev;
   refreshEnds();
 }
@@ -254,8 +247,8 @@ async function loadBusy(d) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     busy = (await r.json())
       .map(x => {
-        const sStr = String(x.start_time).slice(0, 5);
-        const eStr = String(x.end_time).slice(0, 5);
+        const sStr = String(x.start_time || '').slice(0, 5);
+        const eStr = String(x.end_time || '').slice(0, 5);
         return { sStr, eStr, s: toM(sStr), e: toM(eStr) };
       })
       .filter(x => x.e > x.s)
