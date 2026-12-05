@@ -9,11 +9,15 @@ const RM = n => 'RM ' + (Math.round((+n || 0) * 100) / 100).toFixed(2);
 const ST = { inquiry: ['Inquiry / Quoted', 'yellow'], confirmed: ['Confirmed', 'blue'], completed: ['Completed', 'green'], cancelled: ['Cancelled', 'red'] };
 const PAYCOL = { 'Unpaid': 'red', 'Deposit Paid': 'yellow', 'Fully Paid': 'green' };
 const fmtDate = d => new Date(d + 'T00:00').toLocaleDateString('en-MY', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-const fmtTime = t => { const [h, m] = t.split(':'); return ((+h % 12) || 12) + ':' + m + (+h < 12 ? ' am' : ' pm'); };
+const fmtTime = t => {
+  if (t === '24:00') return '12:00 am';
+  const [h, m] = String(t || '00:00').split(':');
+  return ((+h % 12) || 12) + ':' + m + (+h < 12 ? ' am' : ' pm');
+};
 const waNum = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('60') ? d : '60' + d.replace(/^0/, ''); };
-const wa = (p, text = '') => 'https://wa.me/' + waNum(p) + (text ? '?text=' + encodeURIComponent(text) : '');
-const gmap = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a || '');
-const waze = a => 'https://waze.com/ul?q=' + encodeURIComponent(a || '') + '&navigate=yes';
+const wa = (p, text = '') => '[https://wa.me/](https://wa.me/)' + waNum(p) + (text ? '?text=' + encodeURIComponent(text) : '');
+const gmap = a => '[https://www.google.com/maps/search/?api=1&query=](https://www.google.com/maps/search/?api=1&query=)' + encodeURIComponent(a || '');
+const waze = a => '[https://waze.com/ul?q=](https://waze.com/ul?q=)' + encodeURIComponent(a || '') + '&navigate=yes';
 const cmp = (a, b) => (a.date + a.start).localeCompare(b.date + b.start);
 const num = (d, ks) => { const o = { ...d }; ks.forEach(k => o[k] = +d[k] || 0); return o; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -22,14 +26,13 @@ const copy = async t => { try { await navigator.clipboard.writeText(t); } catch 
 const download = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); };
 
 /* ---------------------- text helpers: names, kids, race ---------------------- */
-// "siti aminah binti ISMAIL" -> "Siti Aminah Binti Ismail" (short ALL-CAPS words like "SS2" or "A/L" are left alone)
 const titleCase = s => String(s || '').trim().replace(/\s+/g, ' ').split(' ').map(w => (w === w.toUpperCase() && w.length > 3 && /[A-Z]/.test(w) ? w.toLowerCase() : w)).join(' ')
   .replace(/(^|[\s\-(])(\p{Ll})/gu, (m, a, b) => a + b.toUpperCase());
 const cname = c => titleCase((c && c.parent) || '');
 const RACES = ['Malay', 'Chinese', 'Indian', 'Bumiputera Sabah/Sarawak', 'Lain-lain'];
 const raceSel = v => `<select name="race"><option value="">— Pilih —</option>${RACES.map(r => `<option ${r === v ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
 const AGE_RE = /^\d+(\.\d+)?\s*(y|yr|yrs|year|years|yo|m|mo|mth|mths|month|months|thn|tahun|bln|bulan)?(\s*\d+\s*(m|mo|mth|mths|month|months|bln|bulan)?)?$/i;
-const parseKids = t => {                                   // "Aiman (5), Aisha (2)"  or  "Noah, 1y9m"  ->  [{name, age}]
+const parseKids = t => {
   const out = [];
   String(t || '').split(/[,;\n]+/).map(s => s.trim()).filter(Boolean).forEach(s => {
     const m = s.match(/^(.*?)\s*\((.*?)\)\s*$/);
@@ -45,12 +48,12 @@ const kidsText = ks => ks.filter(k => k.name).map(k => k.age ? `${k.name} (${k.a
 /* ---------------------- sheet (bottom-sheet) with stable mobile scrolling ---------------------- */
 let sheetTimer, scrollLockY = 0;
 const isSheetOpen = () => !!document.querySelector('#sheet.show');
-const lockScroll = on => {                                  // stop the page behind the sheet from scrolling / jumping (iOS safe)
+const lockScroll = on => {
   const b = document.body;
   if (on && !b.classList.contains('sheet-open')) { scrollLockY = window.scrollY; b.style.top = -scrollLockY + 'px'; b.classList.add('sheet-open'); }
   else if (!on && b.classList.contains('sheet-open')) { b.classList.remove('sheet-open'); b.style.top = ''; window.scrollTo(0, scrollLockY); }
 };
-const fitSheet = () => {                                    // follow the VISIBLE area, so the on-screen keyboard never hides the form
+const fitSheet = () => {
   const s = $('#sheet'), vv = window.visualViewport; if (!s) return;
   if (vv && s.classList.contains('show')) { s.style.height = vv.height + 'px'; s.style.top = vv.offsetTop + 'px'; }
   else { s.style.height = ''; s.style.top = ''; }
@@ -67,7 +70,7 @@ const closeSheet = () => {
   s.classList.add('closing'); clearTimeout(sheetTimer);
   sheetTimer = setTimeout(() => { s.classList.remove('show', 'closing'); lockScroll(false); fitSheet(); }, 200);
 };
-document.addEventListener('focusin', e => {                 // keep the focused field in view above the keyboard
+document.addEventListener('focusin', e => {
   if (e.target.closest && e.target.closest('#sheet .panel') && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 320);
 });
 
@@ -125,8 +128,6 @@ input,select,textarea{scroll-margin-bottom:90px}
 const clientLocs = c => !c ? [] : (c.locations && c.locations.length ? c.locations : (c.address ? [{ id: 'main', label: 'Alamat utama', address: c.address }] : []));
 const freshKm = l => (l && l.km != null && l.km !== '' && (!l.distFor || l.distFor === l.address)) ? +l.km : null;
 const bookingLoc = b => {
-  // ALWAYS use the client's CURRENT location when the booking points to one (so edits show everywhere, incl. Next Session);
-  // the saved snapshot is only used for one-off "Lokasi lain" addresses.
   const locs = clientLocs(Store.client(b.clientId));
   const mk = l => ({ id: l.id, label: l.label || '', address: l.address, km: freshKm(l), toll: freshKm(l) != null ? (+l.toll || 0) : null, tollSrc: l.tollSrc || '' });
   const live = b.locId && locs.find(l => l.id === b.locId);
@@ -134,12 +135,11 @@ const bookingLoc = b => {
   if (b.locAddress) return { id: '', label: b.locLabel || '', address: b.locAddress, km: null, toll: null, tollSrc: '' };
   return locs[0] ? mk(locs[0]) : { id: '', label: '', address: '', km: null, toll: null, tollSrc: '' };
 };
-const AUTO_LOC = ['Alamat utama', 'Lain-lain'];             // auto-generated names are not real names -> show the address instead
+const AUTO_LOC = ['Alamat utama', 'Lain-lain'];
 const locName = b => { const l = bookingLoc(b); return l.label && !AUTO_LOC.includes(l.label) ? l.label : l.address; };
 const locShort = b => { const n = locName(b); return n.length > 40 ? n.slice(0, 40) + '…' : n; };
 const payLines = s => [(s.bank || s.acc) ? `💳 ${[s.bank, s.acc].filter(Boolean).join(' ')}${s.accName ? ` (${s.accName})` : ''}` : null].filter(Boolean);
 
-/* short, readable location name from a full address:  "Tower A, Horizon Suites, Jalan HVO..." -> "Horizon Suites" */
 const BLD_RE = /\b(residensi|residences?|residency|suites?|condominium|condo|apartment|apartments|pangsapuri|villa|heights|tower|flat|hall|taska|tadika|sekolah|school|hospital|mall|hotel|masjid|surau|kolej|college|universiti|university|klinik|clinic|resort|vista|sentral|square|plaza|menara|park)\b/i;
 const STREET_RE = /^(jalan|jln|lorong|lrg|persiaran|lebuh|lebuhraya|no\.?|lot|blok|block|unit|level|tingkat|\d)/i;
 function suggestLocName(addr) {
@@ -170,7 +170,7 @@ const locRow = (l = {}) => {
 };
 const kidRow = (k = {}) => `<div class="kidrow"><input name="kidName" placeholder="Nama anak" value="${esc(k.name)}" autocomplete="off"><input name="kidAge" placeholder="Umur (2 yrs)" value="${esc(k.age)}" autocomplete="off"><button type="button" class="btn mini" data-act="delKid" aria-label="Buang">✕</button></div>`;
 
-function locFieldHtml(clientId, b = {}) {                // location dropdown inside booking / quote form
+function locFieldHtml(clientId, b = {}) {
   const locs = clientLocs(Store.client(clientId));
   const known = locs.some(l => l.id === b.locId), other = !known && !!b.locAddress;
   const pick = known ? b.locId : other ? '__other__' : (locs[0] ? locs[0].id : '__other__');
@@ -178,10 +178,7 @@ function locFieldHtml(clientId, b = {}) {                // location dropdown in
     <div id="locOther" style="${pick === '__other__' ? '' : 'display:none'}"><label>Alamat lokasi lain <input name="locCustom" value="${esc(other ? b.locAddress : '')}" placeholder="Alamat penuh"></label></div>`;
 }
 
-/* ---------------------- distance & toll from the fixed origin ----------------------
-   Free route: Nominatim (OpenStreetMap) geocoding + OSRM driving distance. Toll = km driven on expressways (road ref "E…")
-   x RM0.15/km – an ESTIMATE, flagged "≈". If a Google Routes API key is saved in Settings (this device only) it is tried first.
-   If everything fails you can type km / toll manually. */
+/* ---------------------- distance & toll from the fixed origin ---------------------- */
 const ORIGIN_ADDR = 'Tower A, Horizon Suites, Jalan HVO, Bandar Sunsuria, 43900 Sepang, Selangor';
 const ORIGIN_TRIES = [ORIGIN_ADDR, 'Horizon Suites, Bandar Sunsuria, Sepang, Selangor', 'Bandar Sunsuria, 43900 Sepang, Selangor'];
 const ORIGIN_KEY = 'babysitter_origin_v1', GKEY = 'babysitter_gmaps_key', TOLL_PER_KM = 0.15;
@@ -189,15 +186,15 @@ const r1 = n => Math.round(n * 10) / 10;
 async function geocode(queries) {
   for (const q of [...new Set(queries.filter(Boolean))]) {
     try {
-      const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=my&q=' + encodeURIComponent(q));
+      const r = await fetch('[https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=my&q=](https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=my&q=)' + encodeURIComponent(q));
       if (r.ok) { const j = await r.json(); if (j[0]) return { lat: +j[0].lat, lon: +j[0].lon }; }
     } catch (_) { }
-    await sleep(1100);                                       // Nominatim fair-use: max 1 request / second
+    await sleep(1100);
   }
   return null;
 }
 async function osrmRoute(a, b) {
-  const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false&steps=true`);
+  const r = await fetch(`[https://router.project-osrm.org/route/v1/driving/$](https://router.project-osrm.org/route/v1/driving/$){a.lon},${a.lat};${b.lon},${b.lat}?overview=false&steps=true`);
   const j = await r.json();
   if (j.code !== 'Ok' || !j.routes[0]) throw new Error('no route');
   let tollM = 0;
@@ -205,7 +202,7 @@ async function osrmRoute(a, b) {
   return { km: j.routes[0].distance / 1000, tollKm: tollM / 1000 };
 }
 async function googleRoute(dest, key) {
-  const r = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+  const r = await fetch('[https://routes.googleapis.com/directions/v2:computeRoutes](https://routes.googleapis.com/directions/v2:computeRoutes)', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'routes.distanceMeters,routes.travelAdvisory.tollInfo' },
     body: JSON.stringify({ origin: { address: ORIGIN_ADDR }, destination: { address: dest }, travelMode: 'DRIVE', extraComputations: ['TOLLS'], regionCode: 'MY' })
@@ -237,7 +234,7 @@ async function ensureDistance(clientId, locId, { force = false, manual = false }
     return true;
   } catch (e) { console.warn('[distance]', e); if (manual) toast('Tak dapat kira jarak – isi km / toll manual dalam Client'); return false; }
 }
-async function autoCalcClientDistances(clientId) {          // after saving a client: fill in any location without distance (one by one)
+async function autoCalcClientDistances(clientId) {
   const c = Store.client(clientId); if (!c || !navigator.onLine) return;
   const todo = clientLocs(c).filter(l => l.address && freshKm(l) == null);
   if (!todo.length) return;
@@ -246,7 +243,7 @@ async function autoCalcClientDistances(clientId) {          // after saving a cl
   if (!isSheetOpen()) render();
 }
 const distTried = new Set();
-function maybeAutoDistance() {                              // Next Session card: calculate once if missing
+function maybeAutoDistance() {
   if (state.tab !== 'home' || !navigator.onLine) return;
   const nx = nextSessionOf(Store.bookings()); if (!nx) return;
   const loc = bookingLoc(nx); if (!loc.id || loc.km != null || !loc.address) return;
@@ -257,22 +254,23 @@ const distHtml = (loc, clientId) => loc.km != null
   ? `🚗 ${loc.km.toFixed(1)} km · 💳 Toll ${loc.tollSrc === 'estimate' || !loc.tollSrc ? '≈ ' : ''}${RM(loc.toll)} <span class="mut">(sehala)</span>`
   : (loc.id && loc.address ? `<button type="button" class="btn mini" data-act="calcDist" data-client="${esc(clientId)}" data-loc="${esc(loc.id)}">🚗 Kira jarak &amp; toll</button>` : '');
 
-/* ---------------------- send WhatsApp ----------------------
-   Opens the client's chat with the text ready; you just press Send in WhatsApp. */
+/* ---------------------- send WhatsApp ---------------------- */
 function sendWA(c, text) {
   window.open(wa(c.phone, text), '_blank', 'noopener');
   toast('Dibuka di WhatsApp – tekan Send');
   return true;
 }
 
-/* ---------------------- availability helpers ---------------------- */
+/* ---------------------- availability helpers (24 hours: 00:00 - 24:00) ---------------------- */
 const toMins = t => {
   if (!t || !t.includes(':')) return null;
+  if (t === '24:00') return 1440;
   const [h, m] = t.split(':').map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return null;
   return h * 60 + m;
 };
 const fromMins = mins => {
+  if (mins >= 1440) return '24:00';
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -286,7 +284,7 @@ const dayBookings = (dateStr, ignoreId = '') => Store.bookings()
   .filter(b => b.date === dateStr && b.status !== 'cancelled' && (!ignoreId || b.id !== ignoreId))
   .sort(cmp);
 
-const calcFreeSlots = (dateStr, ignoreId = '', dayStart = 7 * 60, dayEnd = 22 * 60) => {
+const calcFreeSlots = (dateStr, ignoreId = '', dayStart = 0, dayEnd = 24 * 60) => {
   const busy = dayBookings(dateStr, ignoreId)
     .map(b => ({ s: toMins(b.start), e: toMins(b.end), b }))
     .filter(x => x.s !== null && x.e !== null && x.e > x.s)
@@ -304,14 +302,14 @@ const calcFreeSlots = (dateStr, ignoreId = '', dayStart = 7 * 60, dayEnd = 22 * 
 };
 
 /* ---------------------- incoming booking requests ---------------------- */
-const deletedReq = new Set();                               // ids removed this session (a late refresh can't bring them back)
+const deletedReq = new Set();
 let reqSeq = 0;
 async function refreshPendingRequests(renderAfter = false) {
   if (!Store.requests || typeof Store.requests.listPending !== 'function') return;
   const seq = ++reqSeq;
   try {
     const rows = (await Store.requests.listPending()).filter(r => !deletedReq.has(String(r.id)));
-    if (seq !== reqSeq) return;                              // an older response must not overwrite a newer one
+    if (seq !== reqSeq) return;
     const changed = rows.length !== (state.pendingRequests || []).length;
     state.pendingRequests = rows;
     if (renderAfter && changed && !isSheetOpen()) render();
@@ -336,12 +334,12 @@ function findMatchingClient(reqRow) {
 const reqKids = r => (Array.isArray(r.kids) && r.kids.length) ? r.kids.map(k => ({ name: titleCase(k.name), age: k.age || '' })) : parseKids(r.children);
 
 function requestsSheet() {
-  const list = state.pendingRequests || [];
+  const list = (state.pendingRequests || []).filter(r => !deletedReq.has(String(r.id)));
   const itemsHtml = list.length ? list.map(r => {
     const matched = findMatchingClient(r);
     const matchBadge = matched ? `<span class="tag ok">Matched: ${esc(cname(matched))}</span>` : `<span class="tag warn">New client</span>`;
     return `
-      <div class="card" style="margin-top:10px">
+      <div class="card" style="margin-top:10px" data-req-card="${esc(r.id)}">
         <div>
           <b>${esc(titleCase(r.parent_name))}</b> ${matchBadge}
           <div class="mut">${esc(r.phone)}${r.race ? ` • ${esc(r.race)}` : ''}</div>
@@ -362,7 +360,7 @@ function requestsSheet() {
   sheet(`<h2>Incoming Requests (${list.length})</h2>${itemsHtml}`);
 }
 
-function useRequest(r) {                                    // request -> client (matched / new) -> pre-filled booking form
+function useRequest(r) {
   const kids = reqKids(r), addr = String(r.location || '').trim();
   let client = findMatchingClient(r), loc = null;
   if (client) {
@@ -391,16 +389,16 @@ function useRequest(r) {                                    // request -> client
     locId: loc ? loc.id : '', locLabel: loc ? loc.label : '', locAddress: addr,
     outing: r.outing === 'Yes' ? (r.outing_details || 'Yes') : '', notes: extraNotes
   });
-  if (loc) ensureDistance(client.id, loc.id);               // background: distance + toll for the new place
+  if (loc) ensureDistance(client.id, loc.id);
 }
 
 /* ------------------------------ HOME ------------------------------ */
 const nextSessionOf = all => { const now = Store.now(); return all.filter(b => ['inquiry', 'confirmed'].includes(b.status) && b.date + ' ' + b.start >= now).sort(cmp)[0]; };
-const owes = b => ['confirmed', 'completed'].includes(b.status) && Store.calc(b).balance > 0;     // deposit paid but balance still due (quotes & cancelled excluded)
+const owes = b => ['confirmed', 'completed'].includes(b.status) && Store.calc(b).balance > 0;
 
 function viewHomeDetail(ym, monthLabel, mo) {
   const type = state.homeDetail;
-  const titles = { completed: 'Completed Sessions', collected: 'Collected Payments', pending: 'Pending Balance', clients: 'Clients This Month', hours: 'Hours Worked', transport: 'Transport Charges', overtime: 'Overtime Charges', holiday: 'Holiday Surcharges', sessions: 'All Active Sessions' };
+  const titles = { completed: 'Completed Sessions', collected: 'Total Collected', pending: 'Pending Balance', clients: 'Clients This Month', hours: 'Hours Worked', transport: 'Transport Charges', overtime: 'Overtime Charges', holiday: 'Holiday Surcharges', sessions: 'All Active Sessions' };
   const title = titles[type] || 'Monthly Detail';
   const topBar = `<div class="hd">
     <div class="row" style="gap:10px;align-items:center">
@@ -489,7 +487,7 @@ function viewHome() {
   mo.forEach(b => {
     const k = Store.calc(b);
     coll += k.paid;
-    if (owes(b)) pend += k.balance;                          // remaining balance after any deposit
+    if (owes(b)) pend += k.balance;
     hrs += k.hours; trans += +b.transport || 0; ot += +b.overtime || 0; hol += +b.holiday || 0;
     if (b.clientId) clientsSet.add(b.clientId);
   });
@@ -510,19 +508,19 @@ function viewHome() {
     + `<div class="row" style="margin-top:14px;gap:8px"><h3 style="margin:0">${monthLabel}</h3>
        <button type="button" class="btn sm alt" style="width:auto" data-act="pickMonth">📅 ${ym} ▾</button></div>
     <div class="grid3">
-      <div class="stat tap" data-act="homeDetail" data-id="completed"><small>Completed</small><b>${mo.filter(b => b.status === 'completed').length}</b></div>
-      <div class="stat tap" data-act="homeDetail" data-id="collected"><small>Collected</small><b>${RM(coll)}</b></div>
+      <div class="stat tap" data-act="homeDetail" data-id="collected"><small>Total Collected</small><b>${RM(coll)}</b></div>
       <div class="stat tap" data-act="homeDetail" data-id="pending"><small>Pending (baki)</small><b>${RM(pend)}</b></div>
+      <div class="stat tap" data-act="homeDetail" data-id="clients"><small>Clients</small><b>${clientsSet.size}</b></div>
     </div>
     <div class="grid3" style="margin-top:8px">
-      <div class="stat tap" data-act="homeDetail" data-id="clients"><small>Clients</small><b>${clientsSet.size}</b></div>
       <div class="stat tap" data-act="homeDetail" data-id="hours"><small>Hours worked</small><b>${hrs.toFixed(1)}h</b></div>
       <div class="stat tap" data-act="homeDetail" data-id="transport"><small>Transport</small><b>${RM(trans)}</b></div>
+      <div class="stat tap" data-act="homeDetail" data-id="overtime"><small>Overtime</small><b>${RM(ot)}</b></div>
     </div>
     <div class="grid3" style="margin-top:8px">
-      <div class="stat tap" data-act="homeDetail" data-id="overtime"><small>Overtime</small><b>${RM(ot)}</b></div>
       <div class="stat tap" data-act="homeDetail" data-id="holiday"><small>Holiday</small><b>${RM(hol)}</b></div>
       <div class="stat tap" data-act="homeDetail" data-id="sessions"><small>Sessions</small><b>${mo.length}</b></div>
+      <div class="stat tap" data-act="homeDetail" data-id="completed"><small>Completed</small><b>${mo.filter(b => b.status === 'completed').length}</b></div>
     </div>
     <div class="btns big"><button class="btn" data-act="newBooking">＋ New Booking</button><button class="btn alt" data-act="newQuote">＋ New Quote</button></div>`;
 }
@@ -545,7 +543,7 @@ function viewCalendar() {
   const [yy, mm] = ym.split('-').map(Number);
   const monthTitle = new Date(yy, mm - 1, 1).toLocaleDateString('en-MY', { month: 'long', year: 'numeric' });
   const firstDay = new Date(yy, mm - 1, 1);
-  const startOffset = (firstDay.getDay() + 6) % 7;          // Monday = 0 ... Sunday = 6
+  const startOffset = (firstDay.getDay() + 6) % 7;
   const daysInMonth = new Date(yy, mm, 0).getDate();
 
   const byDate = new Map();
@@ -567,7 +565,7 @@ function viewCalendar() {
   }
   const selBookings = (byDate.get(selectedDate) || []).sort(cmp);
   const { free } = calcFreeSlots(selectedDate);
-  const freeText = free.length ? free.map(([s, e]) => `${fmtTime(fromMins(s))}–${fmtTime(fromMins(e))}`).join(', ') : 'Fully booked (7:00 am–10:00 pm)';
+  const freeText = free.length ? free.map(([s, e]) => `${fmtTime(fromMins(s))}–${fmtTime(fromMins(e))}`).join(', ') : 'Fully booked (24 hours)';
   const dayClientCards = selBookings.length
     ? selBookings.map(b => {
       const c = Store.client(b.clientId) || { parent: '(deleted client)', children: '' };
@@ -601,7 +599,7 @@ function viewCalendar() {
   </div>
   <div class="card" style="margin-top:10px;padding:12px">
     <div class="row"><b>${fmtDate(selectedDate)}</b><span class="badge blue">${selBookings.length} client${selBookings.length === 1 ? '' : 's'}</span></div>
-    <div class="mut" style="margin-top:4px">🟢 Free slots: <b>${esc(freeText)}</b></div>
+    <div class="mut" style="margin-top:4px">🟢 Free slots (24h): <b>${esc(freeText)}</b></div>
   </div>
   ${dayClientCards}`;
 }
@@ -623,10 +621,10 @@ function viewSchedule() {
 }
 
 function renderAvailabilityBox(dateStr, startStr, endStr, ignoreId = '') {
-  const { free, busy } = calcFreeSlots(dateStr, ignoreId);
+  const { free, busy } = calcFreeSlots(dateStr, ignoreId, 0, 24 * 60);
   const freeHtml = free.length
     ? free.map(([s, e]) => `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534;font-size:12px;font-weight:600;margin:2px 4px 2px 0">${fmtTime(fromMins(s))}–${fmtTime(fromMins(e))}</span>`).join('')
-    : `<span class="mut">No free slots between 7:00 am–10:00 pm</span>`;
+    : `<span class="mut">No free slots (24 hours booked)</span>`;
   const busyHtml = busy.length
     ? busy.map(x => { const c = Store.client(x.b.clientId) || { parent: '(deleted)' }; return `<div class="mut" style="font-size:12px">• ${fmtTime(x.b.start)}–${fmtTime(x.b.end)} (${esc(cname(c))})</div>`; }).join('')
     : `<div class="mut" style="font-size:12px">• No existing bookings on ${fmtDate(dateStr)}</div>`;
@@ -640,7 +638,7 @@ function renderAvailabilityBox(dateStr, startStr, endStr, ignoreId = '') {
     }
   }
   return `<div class="card" id="availBox" style="padding:10px;margin-top:8px">
-    <div style="font-size:12px;font-weight:700">Free slots on ${fmtDate(dateStr)}</div>
+    <div style="font-size:12px;font-weight:700">Free slots (24h) on ${fmtDate(dateStr)}</div>
     <div style="margin-top:4px">${freeHtml}</div>
     <div style="margin-top:6px;font-size:12px;font-weight:600">Booked times:</div>
     ${busyHtml}${conflictHtml}
@@ -738,8 +736,7 @@ function clientProfile(id) {
     <h3>Booking history (${hist.length})</h3>${hist.map(bCard).join('') || '<div class="card empty">No bookings yet</div>'}`);
 }
 
-/* ------------------------------ MONEY ------------------------------
-   One record moves through 4 stages:  Quote -> Booked -> Invoice -> Paid        */
+/* ------------------------------ MONEY ------------------------------ */
 const STAGES = ['quote', 'booked', 'unpaid', 'paid'];
 const stageOf = b => {
   if (b.invoiceNo) { const k = Store.calc(b); return k.total > 0 && k.balance <= 0 ? 'paid' : 'unpaid'; }
@@ -792,7 +789,6 @@ function viewMoney() {
     + body + '<button class="fab" data-act="newQuote">＋</button>';
 }
 
-/* Convert quote/booking -> invoice (with final overtime adjustment) */
 function convertForm(id) {
   const b = Store.booking(id), c = Store.client(b.clientId) || {};
   sheet(`<h2>Create invoice</h2><div class="mut">${esc(cname(c))} · ${fmtDate(b.date)}</div>
@@ -806,7 +802,6 @@ function convertForm(id) {
   updTotals();
 }
 
-/* WhatsApp-ready text */
 function waText(b, forceMode = null) {
   const c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings(), inv = !!b.invoiceNo;
   const isConfirmation = forceMode === 'confirmation' || (!inv && forceMode !== 'quote' && b.status !== 'inquiry');
@@ -846,7 +841,6 @@ function waText(b, forceMode = null) {
   return L.filter(x => x !== null).join('\n');
 }
 
-/* Message 2 – sent separately after the booking confirmation */
 function waInfoForm(b) {
   return [
     '*Now that your slot is confirmed, kindly fill in the details below so Ticer can prepare and take the best care of your little one 😊*',
@@ -867,8 +861,6 @@ function waInfoForm(b) {
   ].join('\n');
 }
 
-/* Send the quote / confirmation / invoice. After a confirmation, offer message 2 (info form).
-   WhatsApp only lets one message be sent per tap, so the two messages are two taps. */
 function sendBooking(b) {
   const c = Store.client(b.clientId) || {};
   const mode = b.invoiceNo ? null : b.status === 'inquiry' ? 'quote' : 'confirmation';
@@ -903,35 +895,33 @@ function collectBookingForm(form) {
 }
 
 function saveBookingFromForm(form, options = {}) {
-  const reqId = state.activeRequestId;                       // capture BEFORE closeSheet() clears it
+  const reqId = state.activeRequestId;
   const data = collectBookingForm(form);
   if (!data.clientId || data.clientId === '__new__') { toast('Please select a client'); return null; }
   if (!data.date || !data.start || !data.end) { toast('Please fill in date and time'); return null; }
   if (options.forceStatus) data.status = options.forceStatus;
-  if (!data.id && data.status !== 'inquiry') {            // a quote for the same client + date already exists -> reuse it, no double entry
+  if (!data.id && data.status !== 'inquiry') {
     const dup = Store.bookings().find(q => q.status === 'inquiry' && q.clientId === data.clientId && q.date === data.date);
     if (dup && confirm('Ada quote untuk client ni pada tarikh yang sama.\n\nOK = guna quote tu (jadi booking, tak bertindih)\nCancel = simpan sebagai booking baru')) data.id = dup.id;
   }
   const old = data.id ? Store.booking(data.id) : null;
   const wasQuote = !!old && old.status === 'inquiry';
-  const saved = Store.saveBooking({ ...(old || {}), ...data });   // keep invoice no. / paid flag when editing
+  const saved = Store.saveBooking({ ...(old || {}), ...data });
   if (options.close !== false) closeSheet();
   state.activeRequestId = null;
   render();
   toast(options.toastMsg || (wasQuote && saved.status !== 'inquiry' ? 'Quote → Booking confirmed ✅' : form.dataset.id ? 'Updated' : 'Saved'));
-  if (reqId && saved && saved.id) {                          // mark the incoming request as done (verified server-side)
+  if (reqId && saved && saved.id) {
     deletedReq.add(String(reqId));
     state.pendingRequests = (state.pendingRequests || []).filter(x => String(x.id) !== String(reqId));
-    Store.requests.markConverted(reqId, saved.clientId, saved.id).then(() => refreshPendingRequests(true)).catch(err => { console.warn(err); toast('Booking disimpan, tapi request belum ditanda siap'); deletedReq.delete(String(reqId)); });
+    Store.requests.markConverted(reqId, saved.clientId, saved.id)
+      .then(() => refreshPendingRequests(true))
+      .catch(err => { console.warn(err); toast('Booking disimpan, tapi request belum ditanda siap'); deletedReq.delete(String(reqId)); });
   }
   return saved;
 }
 
-/* ===================== INVOICE / QUOTE PDF =====================
-   A real PDF is built in the browser (no library, works offline).
-   iPhone/iPad home-screen apps can't use window.print(), so we use:
-   • Share PDF  -> iOS share sheet (WhatsApp, Save to Files, AirDrop…)
-   • View / Save PDF -> opens or downloads the PDF file                */
+/* ===================== INVOICE / QUOTE PDF ===================== */
 const pdfName = b => (b.invoiceNo ? 'Invoice-' + b.invoiceNo : 'Quote-' + b.date) + '.pdf';
 
 function buildPdf(b) {
@@ -1004,26 +994,25 @@ function buildPdf(b) {
   return new Blob([bytes], { type: 'application/pdf' });
 }
 
-function viewPdf(id) {                                   // open / download the PDF file
+function viewPdf(id) {
   const b = Store.booking(id), url = URL.createObjectURL(buildPdf(b));
   const a = document.createElement('a'); a.href = url; a.download = pdfName(b); a.target = '_blank'; a.rel = 'noopener';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-async function sharePdf(id) {                            // iOS/Android share sheet -> WhatsApp etc.
+async function sharePdf(id) {
   const b = Store.booking(id), c = Store.client(b.clientId) || {};
   const file = new File([buildPdf(b)], pdfName(b), { type: 'application/pdf' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: pdfName(b) }); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
-  viewPdf(id);                                           // fallback (e.g. desktop): download PDF + open WhatsApp chat with text
+  viewPdf(id);
   toast('PDF downloaded – attach it in WhatsApp');
   if (c.phone) window.open(wa(c.phone, waText(b)), '_blank', 'noopener');
 }
 
-/* On-screen invoice / quote (what you see before sharing) */
 function invoiceView(id) {
   const b = Store.booking(id), c = Store.client(b.clientId) || {}, k = Store.calc(b), s = Store.settings(), inv = !!b.invoiceNo, loc = bookingLoc(b);
   sheet(`<div class="paper">
@@ -1061,7 +1050,6 @@ function settingsSheet() {
     ${Store.cloud ? `<button class="btn sm del" style="width:100%;margin-top:10px" data-act="logout">🚪 Log out (clears local cache)</button>` : ''}`);
 }
 
-/* Month picker sheet for Home (iPhone/iPad Safari can't show <input type="month">) */
 function monthPicker(year) {
   const cur = state.month || Store.today().slice(0, 7), y = year || +cur.slice(0, 4);
   const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -1083,19 +1071,18 @@ function render(animate) {
 }
 
 let refreshing = false;
-async function refreshAll() {                               // manual sync: cloud -> phone, requests, app update check, redraw every view
+async function refreshAll() {
   if (refreshing) return; refreshing = true;
   document.querySelectorAll('[data-act=refresh]').forEach(b => b.classList.add('spin'));
   try { await Store.sync.now(); } catch (e) { console.warn(e); }
   await refreshPendingRequests(false);
-  try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.update(); } catch (e) { }
+  try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) { }
   refreshing = false;
   if (isSheetOpen() && state.profileId) clientProfile(state.profileId); else if (!isSheetOpen()) render();
   document.querySelectorAll('[data-act=refresh]').forEach(b => b.classList.remove('spin'));
   toast('Dikemas kini ✅');
 }
 
-/* Live "total hours" + "total charge" preview (booking form AND convert-to-invoice form) */
 function updTotals() {
   const f = document.querySelector('#sheet form');
   if (!f || !['booking', 'invoice'].includes(f.dataset.form)) return;
@@ -1109,7 +1096,7 @@ function updTotals() {
 }
 
 document.addEventListener('click', e => {
-  if (e.target.closest('a')) return;                      // let WhatsApp / Maps links open without triggering the card
+  if (e.target.closest('a')) return;
   const t = e.target.closest('[data-tab],[data-act]'); if (!t) return;
   const tabName = t.dataset.tab || (t.dataset.act === 'tab' ? t.dataset.id : null);
   if (tabName) {
@@ -1123,7 +1110,17 @@ document.addEventListener('click', e => {
   if (a === 'close') return closeSheet();
   if (a === 'settings') return settingsSheet();
   if (a === 'refresh') return refreshAll();
-  if (a === 'checkUpdate') { toast('Menyemak kemas kini…'); (navigator.serviceWorker ? navigator.serviceWorker.getRegistration() : Promise.resolve()).then(r => r && r.update()).catch(() => { }).finally(() => setTimeout(() => location.reload(), 900)); return; }
+  if (a === 'checkUpdate') {
+    toast('Menyemak kemas kini…');
+    (async () => {
+      try {
+        const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+        if (reg) await reg.update();
+      } catch (_) { }
+      setTimeout(() => location.reload(), 600);
+    })();
+    return;
+  }
   if (a === 'hardRefresh') {
     if (!confirm('Reset cache app dan muat semula? Data kau selamat (tak dipadam).')) return;
     (async () => {
@@ -1133,14 +1130,31 @@ document.addEventListener('click', e => {
     })();
     return;
   }
-  if (a === 'openRequests') { requestsSheet(); refreshPendingRequests(false).then(() => { if (isSheetOpen() && /Incoming Requests/.test($('#sheet .panel h2')?.textContent || '')) requestsSheet(); }); return; }
+  if (a === 'openRequests') {
+    requestsSheet();
+    refreshPendingRequests(false).then(() => {
+      if (isSheetOpen() && /Incoming Requests/.test($('#sheet .panel h2')?.textContent || '')) requestsSheet();
+    });
+    return;
+  }
   if (a === 'useRequest') { const r = (state.pendingRequests || []).find(x => String(x.id) === String(id)); if (r) useRequest(r); return; }
   if (a === 'removeRequest') {
+    if (!id) return;
     if (!confirm('Padam permintaan ni?')) return;
     t.disabled = true; t.textContent = 'Memadam…';
     Store.requests.remove(id)
-      .then(() => { deletedReq.add(String(id)); state.pendingRequests = (state.pendingRequests || []).filter(x => String(x.id) !== String(id)); requestsSheet(); render(); toast('Permintaan dipadam'); })
-      .catch(err => { t.disabled = false; t.textContent = '🗑 Remove'; alert('Gagal padam: ' + err.message); });
+      .then(() => {
+        deletedReq.add(String(id));
+        state.pendingRequests = (state.pendingRequests || []).filter(x => String(x.id) !== String(id));
+        if (isSheetOpen() && /Incoming Requests/.test($('#sheet .panel h2')?.textContent || '')) requestsSheet();
+        render();
+        toast('Permintaan dipadam ✅');
+      })
+      .catch(err => {
+        console.error('[removeRequest]', err);
+        t.disabled = false; t.textContent = '🗑 Remove';
+        alert('Gagal padam: ' + (err && err.message ? err.message : 'Ralat tidak diketahui'));
+      });
     return;
   }
   if (a === 'sched') { state.sched = id; if (id === 'calendar' && !state.calDate) state.calDate = Store.today(); return render(true); }
@@ -1161,7 +1175,7 @@ document.addEventListener('click', e => {
   if (a === 'newBooking') { state.activeRequestId = null; return bookingForm(null, 'confirmed'); }
   if (a === 'newQuote') { state.activeRequestId = null; return bookingForm(null, 'inquiry'); }
   if (a === 'editBooking') return bookingForm(id);
-  if (a === 'useQuote' || a === 'confirmQuote') return bookingForm(id, 'confirmed', { status: 'confirmed' });   // quote -> booking, same record
+  if (a === 'useQuote' || a === 'confirmQuote') return bookingForm(id, 'confirmed', { status: 'confirmed' });
   if (a === 'setConfirmed') { const f = $('#sheet form[data-form="booking"]'); if (f) { f.elements.status.value = 'confirmed'; const bn = t.closest('.qbanner'); if (bn) bn.outerHTML = '<div class="qbanner ok">✅ Status: Confirmed – tekan Save untuk jadikan booking.</div>'; } return; }
   if (a === 'remind') { const b = Store.booking(id), c = Store.client(b.clientId) || {}; sendWA(c, waRemind(b)); return; }
   if (a === 'newBookingFor') { closeSheet(); state.tab = 'schedule'; render(); return bookingForm(null, 'confirmed', { clientId: id }); }
@@ -1240,7 +1254,7 @@ document.addEventListener('input', e => {
 });
 
 document.addEventListener('change', e => {
-  if (e.target.closest('#sheet form')) updTotals();        // iOS time/date pickers fire "change", not always "input"
+  if (e.target.closest('#sheet form')) updTotals();
   if (e.target.name === 'parent' && e.target.closest('#sheet form[data-form="client"]')) e.target.value = titleCase(e.target.value);
   if (e.target.name === 'kidName') e.target.value = titleCase(e.target.value);
   const form = e.target.closest('#sheet form[data-form="booking"]');
@@ -1270,14 +1284,14 @@ document.addEventListener('submit', e => {
       let km = parseFloat(g('locKm')[i]); km = isNaN(km) ? null : km;
       let toll = parseFloat(g('locToll')[i]); toll = isNaN(toll) ? null : toll;
       const distFor = String(g('locDistFor')[i] || ''), tollSrc = String(g('locTollSrc')[i] || '');
-      if (!manual && distFor && distFor !== address) { km = null; toll = null; }         // address changed -> old distance is wrong, recalculate
+      if (!manual && distFor && distFor !== address) { km = null; toll = null; }
       const loc = { id: lid, label: String(g('locLabel')[i] || '').trim() || suggestLocName(address), address };
       if (km != null) { loc.km = km; loc.toll = toll ?? 0; loc.distFor = address; loc.tollSrc = manual ? 'manual' : tollSrc; }
       return loc;
     }).filter(l => l.address);
-    o.address = o.locations[0] ? o.locations[0].address : '';          // main address kept for lists / older data
+    o.address = o.locations[0] ? o.locations[0].address : '';
     o.kids = g('kidName').map((n, i) => ({ name: titleCase(String(n).trim()), age: String(g('kidAge')[i] || '').trim() })).filter(k => k.name);
-    o.children = kidsText(o.kids);                                      // readable summary used everywhere else
+    o.children = kidsText(o.kids);
     if (f.dataset.id) o.id = f.dataset.id;
     const saved = Store.saveClient(o);
     const pending = state.pendingBookingDraft;
@@ -1315,13 +1329,13 @@ const unlock = () => { document.body.classList.remove('locked'); render(true); r
 
 (function wireBoot() {
   const pill = $('#syncpill');
-  Store.on('status', (s, n) => {                            // small pill only when something needs attention
+  Store.on('status', (s, n) => {
     if (!pill) return;
     pill.hidden = s === 'synced' || s === 'local';
     pill.textContent = { syncing: '☁️ Syncing…', offline: `📴 Offline · ${n} waiting`, error: '⚠️ Sync problem – tap to retry' }[s] || '';
   });
   if (pill) pill.onclick = () => Store.sync.now().catch(() => { });
-  Store.on('change', () => { if (!isSheetOpen() && !$('#inv').classList.contains('show')) keepScroll(render); });   // partner edited something
+  Store.on('change', () => { if (!isSheetOpen() && !$('#inv').classList.contains('show')) keepScroll(render); });
   Store.on('signedout', () => { $('#sheet').classList.remove('show'); lockScroll(false); showLogin('Session tamat – sila log masuk semula.'); });
 
   const lf = $('#loginForm');
@@ -1333,12 +1347,11 @@ const unlock = () => { document.body.classList.remove('locked'); render(true); r
     btn.disabled = false; btn.textContent = 'Log in';
   });
 
-  // incoming requests: poll while the app is open (the public form has no realtime channel)
   setInterval(() => { if (!document.hidden && !document.body.classList.contains('locked')) refreshPendingRequests(true); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.body.classList.contains('locked')) refreshPendingRequests(true); });
 
   (async () => {
-    const mode = await Store.auth.init();                    // local | in | offline | out
+    const mode = await Store.auth.init();
     if (mode === 'out') showLogin(); else unlock();
   })();
 })();
