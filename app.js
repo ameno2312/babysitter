@@ -58,6 +58,11 @@ const readEndDate = (rec, fallbackStart = '') => {
   if (m && m[1] >= sd) return m[1];
   return sd;
 };
+const withEndDateTag = (notes, sd, ed) => {
+  const cleaned = String(notes || '').replace(/\s*(?:\|\s*)?\bEnd Date:\s*\d{4}-\d{2}-\d{2}\b/gi, '').trim();
+  if (!ed || ed <= sd) return cleaned;
+  return cleaned ? `${cleaned}\nEnd Date: ${ed}` : `End Date: ${ed}`;
+};
 const effEndDate = b => readEndDate(b, b && b.date ? b.date : Store.today());
 const calcRangeHours = m => {
   const sd = m.date || Store.today();
@@ -597,6 +602,22 @@ const bCard = b => {
 
 const barColor = status => ({ confirmed: '#3b82f6', inquiry: '#a855f7', completed: '#16a34a' }[status] || '#a855f7');
 
+const expandDateSpan = (startStr, endStr, monthPrefix = '') => {
+  if (!startStr) return [];
+  const sd = String(startStr).slice(0, 10);
+  const ed = readEndDate({ date: sd, endDate: endStr }, sd);
+  const out = [];
+  let cur = new Date(sd + 'T00:00');
+  const last = new Date(ed + 'T00:00');
+  let guard = 0;
+  while (cur <= last && guard++ < 366) {
+    const ds = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+    if (!monthPrefix || ds.startsWith(monthPrefix)) out.push(ds);
+    cur.setDate(cur.getDate() + 1);
+  }
+  return out;
+};
+
 function viewCalendar() {
   const todayStr = Store.today();
   const ym = state.calMonth || (state.calDate ? state.calDate.slice(0, 7) : todayStr.slice(0, 7));
@@ -607,7 +628,12 @@ function viewCalendar() {
   const daysInMonth = new Date(yy, mm, 0).getDate();
 
   const byDate = new Map();
-  Store.bookings().filter(b => b.status !== 'cancelled').forEach(b => { if (!byDate.has(b.date)) byDate.set(b.date, []); byDate.get(b.date).push(b); });
+  Store.bookings().filter(b => b.status !== 'cancelled').forEach(b => {
+    expandDateSpan(b.date, readEndDate(b), ym).forEach(ds => {
+      if (!byDate.has(ds)) byDate.set(ds, []);
+      byDate.get(ds).push(b);
+    });
+  });
   const selectedDate = (state.calDate && state.calDate.startsWith(ym)) ? state.calDate : `${ym}-01`;
   const dowLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div style="text-align:center;font-size:12px;font-weight:600;opacity:.65;padding:4px 0">${d}</div>`).join('');
   const cells = [];
@@ -989,11 +1015,12 @@ function collectBookingForm(form) {
   const startDate = f.date.value;
   const rawEndDate = f.endDate ? f.endDate.value : startDate;
   const endDate = (rawEndDate && rawEndDate >= startDate) ? rawEndDate : startDate;
+  const rawNotes = f.notes.value.trim();
   const data = num({
-    clientId: f.clientId.value, date: startDate, endDate, start: f.start.value, end: f.end.value,
+    clientId: f.clientId.value, date: startDate, endDate, end_date: endDate, start: f.start.value, end: f.end.value,
     rateType: f.rateType.value, rate: f.rate.value, transport: f.transport.value, overtime: f.overtime.value,
     holiday: f.holiday.value, deposit: f.deposit.value, status: f.status.value,
-    outing: f.outing ? f.outing.value.trim() : '', notes: f.notes.value.trim()
+    outing: f.outing ? f.outing.value.trim() : '', notes: withEndDateTag(rawNotes, startDate, endDate)
   }, ['rate', 'transport', 'overtime', 'holiday', 'deposit']);
   const lid = f.locId ? f.locId.value : '__other__';
   if (lid === '__other__') { data.locId = ''; data.locAddress = f.locCustom ? f.locCustom.value.trim() : ''; data.locLabel = data.locAddress ? 'Lain-lain' : ''; }
@@ -1015,7 +1042,11 @@ function saveBookingFromForm(form, options = {}) {
   }
   const old = data.id ? Store.booking(data.id) : null;
   const wasQuote = !!old && old.status === 'inquiry';
-  const saved = Store.saveBooking({ ...(old || {}), ...data });
+  const merged = { ...(old || {}), ...data };
+  merged.endDate = readEndDate(merged, merged.date);
+  merged.end_date = merged.endDate;
+  merged.notes = withEndDateTag(merged.notes, merged.date, merged.endDate);
+  const saved = Store.saveBooking(merged);
   if (options.close !== false) closeSheet();
   state.activeRequestId = null;
 
