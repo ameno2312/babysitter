@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ms">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -11,7 +11,11 @@
   html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
   body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;padding-bottom:calc(104px + env(safe-area-inset-bottom))}
   header{background:linear-gradient(135deg,var(--pri),var(--pink));color:#fff;padding:calc(26px + env(safe-area-inset-top)) 20px 54px;border-radius:0 0 30px 30px}
+  .hd-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
   header h1{margin:0;font-size:26px;line-height:1.2}header p{margin:6px 0 0;opacity:.92;font-size:15px}
+  .lang-sw{display:inline-flex;background:#ffffff30;border:1px solid #ffffff59;border-radius:999px;padding:3px;flex:0 0 auto;backdrop-filter:blur(6px)}
+  .lang-sw button{border:0;background:transparent;color:#fff;font:700 12px/1 inherit;padding:7px 11px;border-radius:999px;cursor:pointer;transition:.15s}
+  .lang-sw button.on{background:#fff;color:var(--pri2);box-shadow:0 2px 8px #3d355229}
   .wrap{max-width:560px;margin:-34px auto 0;padding:0 14px}
   .card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:18px 16px;margin-bottom:14px;box-shadow:0 4px 18px #a98be81f}
   .card h2{margin:0 0 4px;font-size:17px;display:flex;align-items:center;gap:8px}
@@ -51,8 +55,16 @@
 </head>
 <body>
 <header>
-  <h1>Booking Request 🧸</h1>
-  <p>Semak slot kosong &amp; hantar butiran. Ticer Hana akan hubungi anda di WhatsApp.</p>
+  <div class="hd-top">
+    <div>
+      <h1 id="hdTitle">Booking Request 🧸</h1>
+      <p id="hdSub">Check open slots &amp; send your details. Ticer Hana will reach out on WhatsApp.</p>
+    </div>
+    <div class="lang-sw" role="group" aria-label="Language">
+      <button type="button" id="langEn" class="on" data-lang="en">EN</button>
+      <button type="button" id="langMs" data-lang="ms">BM</button>
+    </div>
+  </div>
 </header>
 
 <div class="wrap">
@@ -60,81 +72,81 @@
     <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 
     <section class="card">
-      <h2><span class="num">1</span> Tarikh &amp; masa</h2>
-      <p class="hint">Hanya masa yang masih kosong ditunjukkan.</p>
+      <h2><span class="num">1</span> <span id="sec1Title">Date &amp; time</span></h2>
+      <p class="hint" id="sec1Hint">Only available times are shown.</p>
       <div class="two" style="margin-top:10px">
-        <div><label class="f" for="reqDate" style="margin-top:6px">Tarikh mula *</label><input type="date" id="reqDate" name="req_date" required></div>
-        <div><label class="f" for="endDate" style="margin-top:6px">Tarikh tamat *</label><input type="date" id="endDate" name="end_date" required></div>
+        <div><label class="f" for="reqDate" id="lblStartDate" style="margin-top:6px">Start date *</label><input type="date" id="reqDate" name="req_date" required></div>
+        <div><label class="f" for="endDate" id="lblEndDate" style="margin-top:6px">End date *</label><input type="date" id="endDate" name="end_date" required></div>
       </div>
-      <p class="hint" style="margin-top:14px">Sila pilih masa mula dan tamat:</p>
+      <p class="hint" id="timePrompt" style="margin-top:14px">Pick your start and end time:</p>
       <div class="two" style="margin-top:0">
-        <div><label class="f" for="startSel" style="margin-top:6px">Mula *</label><select id="startSel" name="start_time" required></select></div>
-        <div><label class="f" for="endSel" style="margin-top:6px">Tamat *</label><select id="endSel" name="end_time" required></select></div>
+        <div><label class="f" for="startSel" id="lblStartTime" style="margin-top:6px">Start *</label><select id="startSel" name="start_time" required></select></div>
+        <div><label class="f" for="endSel" id="lblEndTime" style="margin-top:6px">End *</label><select id="endSel" name="end_time" required></select></div>
       </div>
       <div class="slots" id="slotStatus"></div>
     </section>
 
     <section class="card">
-      <h2><span class="num">2</span> Maklumat ibu bapa</h2>
-      <label class="f" for="parent">Nama ibu / bapa / penjaga *</label>
-      <input id="parent" name="parent_name" required autocomplete="name" placeholder="Contoh: Siti Aminah" autocapitalize="words">
-      <label class="f" for="phone">No. WhatsApp *</label>
+      <h2><span class="num">2</span> <span id="sec2Title">Parent info</span></h2>
+      <label class="f" for="parent" id="lblParent">Parent / guardian name *</label>
+      <input id="parent" name="parent_name" required autocomplete="name" placeholder="e.g. Ismail Sabri" autocapitalize="words">
+      <label class="f" for="phone" id="lblPhone">WhatsApp number *</label>
       <input id="phone" name="phone" type="tel" inputmode="tel" required autocomplete="tel" placeholder="012-345 6789">
-      <label class="f" for="race">Bangsa / Race *</label>
+      <label class="f" for="race" id="lblRace">Race *</label>
       <select id="race" name="race" required>
-        <option value="">— Pilih —</option><option>Malay</option><option>Chinese</option><option>Indian</option>
+        <option value="">— Select —</option><option>Malay</option><option>Chinese</option><option>Indian</option>
         <option>Bumiputera Sabah/Sarawak</option><option>Lain-lain</option>
       </select>
     </section>
 
     <section class="card">
-      <h2><span class="num">3</span> Anak-anak</h2>
-      <p class="hint">Isi nama dan umur setiap anak.</p>
+      <h2><span class="num">3</span> <span id="sec3Title">Kids</span></h2>
+      <p class="hint" id="sec3Hint">Add each child's name and age.</p>
       <div id="kids"></div>
-      <button type="button" class="add" id="addKid">＋ Tambah anak</button>
+      <button type="button" class="add" id="addKid">＋ Add child</button>
     </section>
 
     <section class="card">
-      <h2><span class="num">4</span> Lokasi &amp; keperluan</h2>
-      <label class="f" for="location">📍 Alamat penuh / lokasi *</label>
-      <textarea id="location" name="location" required rows="2" placeholder="Nama rumah / kondo / taska + alamat penuh"></textarea>
+      <h2><span class="num">4</span> <span id="sec4Title">Location &amp; care needs</span></h2>
+      <label class="f" for="location" id="lblLoc">📍 Full address / location *</label>
+      <textarea id="location" name="location" required rows="2" placeholder="House / condo / nursery name + full address"></textarea>
 
-      <label class="f">🏡 Ada orang dewasa di rumah?</label>
+      <label class="f" id="lblAdult">🏡 Any adult at home?</label>
       <div class="seg">
-        <input type="radio" id="ad1" name="adult" value="Yes" checked><label for="ad1">Ada</label>
-        <input type="radio" id="ad0" name="adult" value="No"><label for="ad0">Tiada</label>
+        <input type="radio" id="ad1" name="adult" value="Yes" checked><label for="ad1" id="adYesLbl">Yes</label>
+        <input type="radio" id="ad0" name="adult" value="No"><label for="ad0" id="adNoLbl">No</label>
       </div>
-      <div class="extra show" id="adultWrap"><input name="adult_who" placeholder="Siapa? (cth: nenek / suami)" autocomplete="off"></div>
+      <div class="extra show" id="adultWrap"><input name="adult_who" id="adultWhoInput" placeholder="Who? (e.g. grandma / husband)" autocomplete="off"></div>
 
-      <label class="f" for="pickup">🚗 Perlu hantar / ambil anak?</label>
+      <label class="f" for="pickup" id="lblPickup">🚗 Need pick-up or drop-off?</label>
       <select id="pickup" name="pickup_dropoff">
-        <option value="No">Tidak perlu</option><option value="Yes - Pick-up only">Ambil sahaja</option>
-        <option value="Yes - Drop-off only">Hantar sahaja</option><option value="Yes - Both">Hantar &amp; ambil</option>
+        <option value="No">No need</option><option value="Yes - Pick-up only">Pick-up only</option>
+        <option value="Yes - Drop-off only">Drop-off only</option><option value="Yes - Both">Pick-up &amp; drop-off</option>
       </select>
 
-      <label class="f">🎉 Ada outing / acara istimewa sepanjang sesi?</label>
+      <label class="f" id="lblOuting">🎉 Any outing or event during the session?</label>
       <div class="seg">
-        <input type="radio" id="ou0" name="outing" value="No" checked><label for="ou0">Tiada</label>
-        <input type="radio" id="ou1" name="outing" value="Yes"><label for="ou1">Ada</label>
+        <input type="radio" id="ou0" name="outing" value="No" checked><label for="ou0" id="ouNoLbl">No</label>
+        <input type="radio" id="ou1" name="outing" value="Yes"><label for="ou1" id="ouYesLbl">Yes</label>
       </div>
-      <div class="extra" id="outWrap"><textarea name="outing_details" rows="2" placeholder="Ke mana / acara apa? (cth: majlis hari jadi di Sunway Lagoon, 2 pm)"></textarea></div>
+      <div class="extra" id="outWrap"><textarea name="outing_details" id="outDetailsInput" rows="2" placeholder="Where to / what event? (e.g. birthday party at Sunway Lagoon, 2 pm)"></textarea></div>
 
-      <label class="f" for="notes">🍼 Alahan, keadaan perubatan atau permintaan khas <span class="opt">(pilihan)</span></label>
-      <textarea id="notes" name="notes" placeholder="Alahan makanan, ubat, waktu tidur, pesanan khas…"></textarea>
+      <label class="f" for="notes" id="lblNotes">🍼 Allergies, medical conditions or special requests <span class="opt" id="optSpan">(optional)</span></label>
+      <textarea id="notes" name="notes" placeholder="Food allergies, meds, nap schedule, anything helpful to know…"></textarea>
     </section>
   </form>
 
   <section class="card done" id="done">
     <div class="big">✅</div>
-    <h2>Permintaan dihantar!</h2>
-    <p class="hint">Ticer Hana akan semak dan hubungi anda di WhatsApp.</p>
+    <h2 id="doneTitle">Request sent!</h2>
+    <p class="hint" id="doneSub">Ticer Hana will check and message you on WhatsApp.</p>
     <div class="sum" id="sum"></div>
-    <button class="again" id="again" type="button">Hantar permintaan lain</button>
+    <button class="again" id="again" type="button">Send another request</button>
   </section>
 </div>
 
 <div class="bar" id="bar"><div>
-  <button class="go" id="submitBtn" type="submit" form="reqForm">Hantar Permintaan</button>
+  <button class="go" id="submitBtn" type="submit" form="reqForm">Send Request</button>
   <div class="msg" id="formMsg"></div>
 </div></div>
 
@@ -143,6 +155,146 @@ const SB_URL = 'https://wopmgjwgvcijaxkdiwgu.supabase.co';
 const SB_KEY = 'sb_publishable_8TLdde97BQd_j--zVRJ1Lw_0LXAgFVx';
 const H = () => ({ apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' });
 const $ = s => document.querySelector(s);
+
+const I18N = {
+  en: {
+    htmlLang: 'en',
+    hdTitle: 'Booking Request 🧸',
+    hdSub: 'Check open slots & send your details. Ticer Hana will reach out on WhatsApp.',
+    sec1Title: 'Date & time',
+    sec1Hint: 'Only available times are shown.',
+    lblStartDate: 'Start date *',
+    lblEndDate: 'End date *',
+    timePrompt: 'Pick your start and end time:',
+    lblStartTime: 'Start *',
+    lblEndTime: 'End *',
+    sec2Title: 'Parent info',
+    lblParent: 'Parent / guardian name *',
+    parentPh: 'e.g. Ismail Sabri',
+    lblPhone: 'WhatsApp number *',
+    lblRace: 'Race *',
+    raceSelect: '— Select —',
+    sec3Title: 'Kids',
+    sec3Hint: "Add each child's name and age.",
+    addKid: '＋ Add child',
+    kidNamePh: 'Child name',
+    kidAgePh: 'Age',
+    unitYrs: 'yrs',
+    unitMths: 'mths',
+    delKidAria: 'Remove child',
+    sec4Title: 'Location & care needs',
+    lblLoc: '📍 Full address / location *',
+    locPh: 'House / condo / nursery name + full address',
+    lblAdult: '🏡 Any adult at home?',
+    adYesLbl: 'Yes',
+    adNoLbl: 'No',
+    adultWhoPh: 'Who? (e.g. grandma / husband)',
+    lblPickup: '🚗 Need pick-up or drop-off?',
+    pickupOpts: [
+      ['No', 'No need'],
+      ['Yes - Pick-up only', 'Pick-up only'],
+      ['Yes - Drop-off only', 'Drop-off only'],
+      ['Yes - Both', 'Pick-up & drop-off']
+    ],
+    lblOuting: '🎉 Any outing or event during the session?',
+    ouNoLbl: 'No',
+    ouYesLbl: 'Yes',
+    outDetailsPh: 'Where to / what event? (e.g. birthday party at Sunway Lagoon, 2 pm)',
+    lblNotes: '🍼 Allergies, medical conditions or special requests',
+    optSpan: '(optional)',
+    notesPh: 'Food allergies, meds, nap schedule, anything helpful to know…',
+    submitBtn: 'Send Request',
+    submitting: 'Sending…',
+    doneTitle: 'Request sent!',
+    doneSub: 'Ticer Hana will check and message you on WhatsApp.',
+    again: 'Send another request',
+    checking: 'Checking availability…',
+    noSlots: 'No open slots on this date. Try another date.',
+    fullDay: 'Full',
+    badDateRange: '❌ End date cannot be before start date.',
+    badSlotMsg: (s, e) => `❌ ${s} – ${e} isn't available. Please pick another time.`,
+    goodSlotSame: (s, e) => `✅ Slot open: ${s} – ${e}`,
+    goodSlotRange: (sd, s, ed, e) => `✅ Slot open: ${sd} ${s} – ${ed} ${e}`,
+    errDateRange: 'End date cannot be before start date.',
+    errSlot: 'That time slot is not available. Please pick another time.',
+    errName: 'Please enter your name.',
+    errPhone: 'Please enter a valid WhatsApp number.',
+    errRace: 'Please select race.',
+    errKid: 'Please add at least one child.',
+    errLoc: 'Please enter the location.',
+    errSend: 'Couldn’t send right now. Please try again or message Ticer Hana on WhatsApp.'
+  },
+  ms: {
+    htmlLang: 'ms',
+    hdTitle: 'Request Booking 🧸',
+    hdSub: 'Check slot yang masih kosong & isi detail kat bawah. Nanti Ticer Hana roger kat WhatsApp.',
+    sec1Title: 'Tarikh & masa',
+    sec1Hint: 'Masa yang free je yang keluar kat sini.',
+    lblStartDate: 'Mula tarikh *',
+    lblEndDate: 'Sampai tarikh *',
+    timePrompt: 'Pilih nak mula pukul berapa sampai pukul berapa:',
+    lblStartTime: 'Mula *',
+    lblEndTime: 'Sampai *',
+    sec2Title: 'Detail mak ayah',
+    lblParent: 'Nama mak / ayah / penjaga *',
+    parentPh: 'Contoh: Ismail Sabri',
+    lblPhone: 'No. WhatsApp *',
+    lblRace: 'Bangsa *',
+    raceSelect: '— Pilih —',
+    sec3Title: 'Anak-anak',
+    sec3Hint: 'Tulis nama dengan umur anak sekali ya.',
+    addKid: '＋ Tambah anak lagi',
+    kidNamePh: 'Nama anak',
+    kidAgePh: 'Umur',
+    unitYrs: 'tahun',
+    unitMths: 'bulan',
+    delKidAria: 'Buang anak',
+    sec4Title: 'Lokasi & hal anak',
+    lblLoc: '📍 Alamat penuh / lokasi *',
+    locPh: 'Nama rumah / kondo / taska + alamat penuh',
+    lblAdult: '🏡 Ada orang dewasa kat rumah tak?',
+    adYesLbl: 'Ada',
+    adNoLbl: 'Takde',
+    adultWhoPh: 'Siapa tu? (cth: nenek / suami)',
+    lblPickup: '🚗 Nak tumpang hantar atau ambil anak?',
+    pickupOpts: [
+      ['No', 'Tak payah'],
+      ['Yes - Pick-up only', 'Ambil je'],
+      ['Yes - Drop-off only', 'Hantar je'],
+      ['Yes - Both', 'Hantar & ambil']
+    ],
+    lblOuting: '🎉 Ada outing atau event ke masa sesi ni?',
+    ouNoLbl: 'Takde',
+    ouYesLbl: 'Ada',
+    outDetailsPh: 'Pergi mana / event apa? (cth: birthday party kat Sunway Lagoon, 2 pm)',
+    lblNotes: '🍼 Alahan, kesihatan atau request khas',
+    optSpan: '(kalau ada)',
+    notesPh: 'Alahan makanan, ubat, waktu tidur, atau apa-apa yang Ticer patut tahu…',
+    submitBtn: 'Hantar Request',
+    submitting: 'Tengah hantar…',
+    doneTitle: 'Dah hantar pun!',
+    doneSub: 'Ticer Hana akan tengok dulu lepas tu WhatsApp awak ya.',
+    again: 'Hantar request lain',
+    checking: 'Tengah check slot kosong…',
+    noSlots: 'Slot hari ni dah penuh. Cuba tarikh lain ya.',
+    fullDay: 'Penuh',
+    badDateRange: '❌ Tarikh sampai tak boleh awal dari tarikh mula.',
+    badSlotMsg: (s, e) => `❌ ${s} – ${e} dah penuh. Cuba pilih masa lain ya.`,
+    goodSlotSame: (s, e) => `✅ Slot masih kosong: ${s} – ${e}`,
+    goodSlotRange: (sd, s, ed, e) => `✅ Slot masih kosong: ${sd} ${s} – ${ed} ${e}`,
+    errDateRange: 'Tarikh sampai tak boleh awal dari tarikh mula.',
+    errSlot: 'Slot masa tu dah terisi. Cuba pilih masa lain ya.',
+    errName: 'Tulis nama dulu ya.',
+    errPhone: 'No. WhatsApp tu macam tak cukup digit je.',
+    errRace: 'Pilih bangsa dulu ya.',
+    errKid: 'Isi sekurang-kurangnya seorang anak ya.',
+    errLoc: 'Tulis alamat atau lokasi dulu ya.',
+    errSend: 'Ops, tak lepas nak hantar. Cuba lagi atau terus WhatsApp Ticer Hana ya.'
+  }
+};
+
+let lang = 'en';
+const tStr = () => I18N[lang] || I18N.en;
 
 /* ---------- helpers ---------- */
 const titleCase = s => String(s || '').trim().replace(/\s+/g, ' ').split(' ').map(w => (w === w.toUpperCase() && w.length > 3 ? w.toLowerCase() : w)).join(' ')
@@ -368,6 +520,7 @@ function getValidEndsFor(startMins) {
 }
 
 function validateSelection() {
+  const m = tStr();
   const dStart = $('#reqDate').value;
   const dEnd = $('#endDate').value || dStart;
   const sVal = $('#startSel').value;
@@ -375,13 +528,13 @@ function validateSelection() {
   const st = $('#slotStatus');
 
   if (parseIsoDate(dEnd) < parseIsoDate(dStart)) {
-    st.textContent = '❌ Tarikh tamat tidak boleh sebelum tarikh mula.';
+    st.textContent = m.badDateRange;
     st.style.color = 'var(--err)';
     return false;
   }
 
   if (!sVal || !eVal) {
-    st.textContent = 'Tiada slot kosong pada tarikh ini. Cuba tarikh lain.';
+    st.textContent = m.noSlots;
     st.style.color = 'var(--err)';
     return false;
   }
@@ -389,27 +542,28 @@ function validateSelection() {
   const sMin = toM(sVal);
   const eMin = toM(eVal);
   if (!free(sMin, eMin)) {
-    st.textContent = `❌ ${fmtMins12(sMin)} – ${fmtMins12(eMin)} tidak tersedia. Sila pilih masa lain.`;
+    st.textContent = m.badSlotMsg(fmtMins12(sMin), fmtMins12(eMin));
     st.style.color = 'var(--err)';
     return false;
   }
 
   const sameDay = dStart === dEnd;
   st.textContent = sameDay
-    ? `✅ Slot kosong: ${fmtMins12(sMin)} – ${fmtMins12(eMin)}`
-    : `✅ Slot kosong: ${dStart} ${fmtMins12(sMin)} – ${dEnd} ${fmtMins12(eMin)}`;
+    ? m.goodSlotSame(fmtMins12(sMin), fmtMins12(eMin))
+    : m.goodSlotRange(dStart, fmtMins12(sMin), dEnd, fmtMins12(eMin));
   st.style.color = 'var(--ok)';
   return true;
 }
 
 function refreshTimes() {
+  const m = tStr();
   const ss = $('#startSel');
   const prevStart = ss.value;
   const validStarts = startTimes.filter(t => canStartAt(toM(t)));
 
   ss.innerHTML = validStarts.length
     ? validStarts.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
-    : '<option value="">Penuh</option>';
+    : `<option value="">${m.fullDay}</option>`;
 
   if (validStarts.includes(prevStart)) {
     ss.value = prevStart;
@@ -480,7 +634,7 @@ async function loadBusyForDates(dStart, dEnd) {
     refreshTimes();
     return;
   }
-  $('#slotStatus').textContent = 'Menyemak ketersediaan…';
+  $('#slotStatus').textContent = tStr().checking;
   $('#slotStatus').style.color = '';
 
   try {
@@ -524,12 +678,13 @@ async function loadBusyForDates(dStart, dEnd) {
 function addKid() {
   const wrap = $('#kids');
   if (wrap.children.length >= 6) return;
+  const m = tStr();
   const row = document.createElement('div');
   row.className = 'kid';
-  row.innerHTML = `<input name="kidName" placeholder="Nama anak" autocomplete="off" autocapitalize="words" required>
-    <div class="age"><input name="kidAge" type="number" inputmode="numeric" min="0" max="17" placeholder="Umur" required>
-    <select name="kidUnit"><option value="yrs">tahun</option><option value="mths">bulan</option></select></div>
-    <button type="button" class="x" aria-label="Buang anak">✕</button>`;
+  row.innerHTML = `<input name="kidName" placeholder="${m.kidNamePh}" autocomplete="off" autocapitalize="words" required>
+    <div class="age"><input name="kidAge" type="number" inputmode="numeric" min="0" max="17" placeholder="${m.kidAgePh}" required>
+    <select name="kidUnit"><option value="yrs">${m.unitYrs}</option><option value="mths">${m.unitMths}</option></select></div>
+    <button type="button" class="x" aria-label="${m.delKidAria}">✕</button>`;
   row.querySelector('.x').onclick = () => {
     if (wrap.children.length > 1) row.remove();
     else row.querySelectorAll('input').forEach(i => i.value = '');
@@ -543,6 +698,80 @@ const readKids = () => [...document.querySelectorAll('#kids .kid')].map(r => {
   const u = r.querySelector('[name=kidUnit]').value;
   return n ? { name: n, age: a ? `${a} ${u}` : '' } : null;
 }).filter(Boolean);
+
+function applyLanguage(nextLang) {
+  lang = nextLang === 'ms' ? 'ms' : 'en';
+  const m = tStr();
+  document.documentElement.lang = m.htmlLang;
+  $('#langEn').classList.toggle('on', lang === 'en');
+  $('#langMs').classList.toggle('on', lang === 'ms');
+
+  $('#hdTitle').textContent = m.hdTitle;
+  $('#hdSub').textContent = m.hdSub;
+  $('#sec1Title').textContent = m.sec1Title;
+  $('#sec1Hint').textContent = m.sec1Hint;
+  $('#lblStartDate').textContent = m.lblStartDate;
+  $('#lblEndDate').textContent = m.lblEndDate;
+  $('#timePrompt').textContent = m.timePrompt;
+  $('#lblStartTime').textContent = m.lblStartTime;
+  $('#lblEndTime').textContent = m.lblEndTime;
+  $('#sec2Title').textContent = m.sec2Title;
+  $('#lblParent').textContent = m.lblParent;
+  $('#parent').placeholder = m.parentPh;
+  $('#lblPhone').textContent = m.lblPhone;
+  $('#lblRace').textContent = m.lblRace;
+  $('#race').options[0].textContent = m.raceSelect;
+  $('#sec3Title').textContent = m.sec3Title;
+  $('#sec3Hint').textContent = m.sec3Hint;
+  $('#addKid').textContent = m.addKid;
+
+  document.querySelectorAll('#kids .kid').forEach(row => {
+    const nameInp = row.querySelector('[name=kidName]');
+    const ageInp = row.querySelector('[name=kidAge]');
+    const unitSel = row.querySelector('[name=kidUnit]');
+    const delBtn = row.querySelector('.x');
+    if (nameInp) nameInp.placeholder = m.kidNamePh;
+    if (ageInp) ageInp.placeholder = m.kidAgePh;
+    if (unitSel && unitSel.options.length >= 2) {
+      unitSel.options[0].textContent = m.unitYrs;
+      unitSel.options[1].textContent = m.unitMths;
+    }
+    if (delBtn) delBtn.setAttribute('aria-label', m.delKidAria);
+  });
+
+  $('#sec4Title').textContent = m.sec4Title;
+  $('#lblLoc').textContent = m.lblLoc;
+  $('#location').placeholder = m.locPh;
+  $('#lblAdult').textContent = m.lblAdult;
+  $('#adYesLbl').textContent = m.adYesLbl;
+  $('#adNoLbl').textContent = m.adNoLbl;
+  $('#adultWhoInput').placeholder = m.adultWhoPh;
+  $('#lblPickup').textContent = m.lblPickup;
+
+  const pickupSel = $('#pickup');
+  const curPick = pickupSel.value;
+  pickupSel.innerHTML = m.pickupOpts.map(([val, lbl]) => `<option value="${val}">${lbl}</option>`).join('');
+  if ([...pickupSel.options].some(o => o.value === curPick)) pickupSel.value = curPick;
+
+  $('#lblOuting').textContent = m.lblOuting;
+  $('#ouNoLbl').textContent = m.ouNoLbl;
+  $('#ouYesLbl').textContent = m.ouYesLbl;
+  $('#outDetailsInput').placeholder = m.outDetailsPh;
+  $('#lblNotes').firstChild.textContent = m.lblNotes + ' ';
+  $('#optSpan').textContent = m.optSpan;
+  $('#notes').placeholder = m.notesPh;
+
+  if (!$('#submitBtn').disabled) $('#submitBtn').textContent = m.submitBtn;
+  $('#doneTitle').textContent = m.doneTitle;
+  $('#doneSub').textContent = m.doneSub;
+  $('#again').textContent = m.again;
+
+  refreshTimes();
+}
+
+document.querySelectorAll('.lang-sw button').forEach(btn => {
+  btn.addEventListener('click', () => applyLanguage(btn.dataset.lang));
+});
 
 /* ---------- toggles ---------- */
 document.querySelectorAll('[name=outing]').forEach(r => r.addEventListener('change', () => $('#outWrap').classList.toggle('show', document.querySelector('[name=outing]:checked').value === 'Yes')));
@@ -588,6 +817,7 @@ async function insert(payload) {
 
 $('#reqForm').addEventListener('submit', async e => {
   e.preventDefault();
+  const m = tStr();
   const f = e.target, btn = $('#submitBtn'), msg = $('#formMsg');
   msg.className = 'msg'; msg.textContent = '';
   if (f.website.value) return;
@@ -603,16 +833,16 @@ $('#reqForm').addEventListener('submit', async e => {
   };
 
   if (parseIsoDate(dEnd) < parseIsoDate(dStart)) {
-    return fail('Tarikh tamat tidak boleh sebelum tarikh mula.', $('#endDate'));
+    return fail(m.errDateRange, $('#endDate'));
   }
   if (!startV || !endV || !free(toM(startV), toM(endV))) {
-    return fail('Slot masa tidak tersedia. Sila pilih masa lain.', $('#startSel'));
+    return fail(m.errSlot, $('#startSel'));
   }
-  if (!String(fd.get('parent_name')).trim()) return fail('Sila isi nama.', $('#parent'));
-  if (digits.length < 9) return fail('No. WhatsApp tidak sah.', $('#phone'));
-  if (!fd.get('race')) return fail('Sila pilih bangsa.', $('#race'));
-  if (!kids.length) return fail('Sila isi sekurang-kurangnya seorang anak.', $('#kids input'));
-  if (!String(fd.get('location')).trim()) return fail('Sila isi lokasi.', $('#location'));
+  if (!String(fd.get('parent_name')).trim()) return fail(m.errName, $('#parent'));
+  if (digits.length < 9) return fail(m.errPhone, $('#phone'));
+  if (!fd.get('race')) return fail(m.errRace, $('#race'));
+  if (!kids.length) return fail(m.errKid, $('#kids input'));
+  if (!String(fd.get('location')).trim()) return fail(m.errLoc, $('#location'));
 
   const adult = fd.get('adult') === 'Yes'
     ? (String(fd.get('adult_who') || '').trim() ? `Yes - ${String(fd.get('adult_who')).trim()}` : 'Yes')
@@ -637,7 +867,7 @@ $('#reqForm').addEventListener('submit', async e => {
     status: 'pending'
   };
 
-  btn.disabled = true; btn.textContent = 'Menghantar…';
+  btn.disabled = true; btn.textContent = m.submitting;
   try {
     try {
       await insert(payload);
@@ -659,13 +889,14 @@ $('#reqForm').addEventListener('submit', async e => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
     console.error(err);
-    fail('Gagal menghantar. Cuba lagi, atau WhatsApp Ticer terus.');
-  } finally { btn.disabled = false; btn.textContent = 'Hantar Permintaan'; }
+    fail(m.errSend);
+  } finally { btn.disabled = false; btn.textContent = m.submitBtn; }
 });
 
 $('#again').onclick = () => {
   const d = rd.value, f = $('#reqForm');
   f.reset(); $('#kids').innerHTML = ''; addKid();
+  applyLanguage(lang);
   rd.value = d; ed.value = d; ed.min = d;
   $('#outWrap').classList.remove('show'); $('#adultWrap').classList.add('show');
   f.style.display = ''; $('#bar').style.display = ''; $('#done').style.display = 'none';
@@ -673,6 +904,7 @@ $('#again').onclick = () => {
 };
 
 addKid();
+applyLanguage('en');
 loadBusyForDates(rd.value, ed.value);
 </script>
 </body>
