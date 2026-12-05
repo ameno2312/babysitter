@@ -25,9 +25,9 @@
   input[type=date]{display:block;text-align:left}
   input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 4px #a98be82e}
   .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two>*{min-width:0}
-  .slots{margin-top:10px;font-size:13px}
+  .slots{margin-top:10px;font-size:13px;color:var(--mut)}
   .pill{display:inline-block;padding:5px 11px;border-radius:99px;font-size:12px;font-weight:600;margin:3px 4px 3px 0}
-  .pill.ok{background:#e4f7ec;color:var(--ok)}.pill.busy{background:#fdeaea;color:var(--err)}
+  .pill.busy{background:#fdeaea;color:var(--err)}
   .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .seg input{position:absolute;opacity:0;pointer-events:none}
   .seg label{display:grid;place-items:center;min-height:52px;border:1.5px solid var(--line);border-radius:14px;font-weight:600;color:var(--mut);background:#fff;cursor:pointer;transition:.15s}
@@ -54,7 +54,7 @@
 <body>
 <header>
   <h1>Booking Request 🧸</h1>
-  <p>Semak slot kosong (24 jam) &amp; hantar butiran. Ticer Hana akan hubungi anda di WhatsApp.</p>
+  <p>Semak slot kosong &amp; hantar butiran. Ticer Hana akan hubungi anda di WhatsApp.</p>
 </header>
 
 <div class="wrap">
@@ -62,7 +62,7 @@
     <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 
     <section class="card">
-      <h2><span class="num">1</span> Tarikh &amp; masa (24 jam)</h2>
+      <h2><span class="num">1</span> Tarikh &amp; masa</h2>
       <p class="hint">Hanya masa yang masih kosong ditunjukkan.</p>
       <label class="f" for="reqDate">Tarikh *</label>
       <input type="date" id="reqDate" name="req_date" required>
@@ -189,15 +189,12 @@ const times = [];
 for (let m = 0; m <= 24 * 60; m += 30) {
   times.push(m === 1440 ? '24:00' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
 }
-const startTimes = times.slice(0, -1); // 12:00 am .. 11:30 pm
+const startTimes = times.slice(0, -1);
 
 let busy = [];
 let busyReqId = 0;
-
-// True if interval [s, e) has no overlap with any busy interval [b.s, b.e)
 const free = (s, e) => !Number.isNaN(s) && !Number.isNaN(e) && e > s && !busy.some(b => s < b.e && e > b.s);
 
-// A start time is valid if there is at least one valid end time after it without crossing a busy block
 function canStartAt(startMins) {
   for (const t of times) {
     const endMins = toM(t);
@@ -219,94 +216,49 @@ function getValidEndsFor(startMins) {
   return valid;
 }
 
-function validateSelection() {
-  const sVal = $('#startSel').value;
-  const eVal = $('#endSel').value;
-  const st = $('#slotStatus');
-  if (!sVal || !eVal) {
-    st.textContent = 'Tiada slot kosong pada tarikh ini. Cuba tarikh lain.';
-    st.style.color = 'var(--err)';
-    return false;
-  }
-  const sMin = toM(sVal);
-  const eMin = toM(eVal);
-  if (!free(sMin, eMin)) {
-    st.textContent = `❌ ${fmtMins12(sMin)} – ${fmtMins12(eMin)} bertindih dengan slot penuh. Sila pilih masa lain.`;
-    st.style.color = 'var(--err)';
-    return false;
-  }
-  st.textContent = `✅ Slot kosong: ${fmtMins12(sMin)} – ${fmtMins12(eMin)}`;
-  st.style.color = 'var(--ok)';
-  return true;
-}
-
 function refreshTimes() {
   const ss = $('#startSel');
   const prevStart = ss.value;
-  // Hanya masukkan masa mula yang masih kosong & ada sekurang-kurangnya satu masa tamat kosong
   const validStarts = startTimes.filter(t => canStartAt(toM(t)));
 
   ss.innerHTML = validStarts.length
     ? validStarts.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
     : '<option value="">Penuh</option>';
 
-  if (validStarts.includes(prevStart)) {
-    ss.value = prevStart;
-  }
-
+  if (validStarts.includes(prevStart)) ss.value = prevStart;
   refreshEnds();
 
-  $('#slotPills').innerHTML = busy.length
-    ? busy.map(b => `<span class="pill busy">⛔ ${fmtMins12(b.s)} – ${fmtMins12(b.e)}</span>`).join('')
-    : '<span class="pill ok">✅ Tiada slot penuh pada tarikh ini</span>';
-
-  validateSelection();
+  $('#slotStatus').textContent = validStarts.length
+    ? 'Pilih masa mula & tamat:'
+    : 'Maaf, tarikh ini sudah penuh. Cuba tarikh lain.';
+  $('#slotPills').innerHTML = busy.map(b => `<span class="pill busy">⛔ ${fmtMins12(b.s)} – ${fmtMins12(b.e)}</span>`).join('');
 }
 
 function refreshEnds() {
   const sVal = $('#startSel').value;
   const es = $('#endSel');
   const prevEnd = es.value;
+  if (!sVal) { es.innerHTML = '<option value="">-</option>'; return; }
 
-  if (!sVal) {
-    es.innerHTML = '<option value="">-</option>';
-    validateSelection();
-    return;
-  }
-
-  const sMin = toM(sVal);
-  // Hanya masukkan masa tamat selepas sMin yang masih kosong (berhenti jika terkena slot sibuk)
-  const validEnds = getValidEndsFor(sMin);
-
+  const validEnds = getValidEndsFor(toM(sVal));
   es.innerHTML = validEnds.length
     ? validEnds.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
     : '<option value="">-</option>';
 
-  if (validEnds.includes(prevEnd)) {
-    es.value = prevEnd;
-  } else if (validEnds.length > 3) {
-    es.value = validEnds[3];
-  } else if (validEnds.length) {
-    es.value = validEnds[0];
-  }
-
-  validateSelection();
+  if (validEnds.includes(prevEnd)) es.value = prevEnd;
+  else if (validEnds.length > 3) es.value = validEnds[3];
+  else if (validEnds.length) es.value = validEnds[0];
 }
 
 async function loadBusy(d) {
   const reqNum = ++busyReqId;
   busy = [];
-  if (!d) {
-    refreshTimes();
-    return;
-  }
+  if (!d) return refreshTimes();
   $('#slotStatus').textContent = 'Menyemak ketersediaan…';
-  $('#slotStatus').style.color = '';
   $('#slotPills').innerHTML = '';
 
   try {
-    const url = `${SB_URL}/rest/v1/public_busy_slots?select=*&req_date=eq.${encodeURIComponent(d)}`;
-    const r = await fetch(url, { headers: H(), cache: 'no-store' });
+    const r = await fetch(`${SB_URL}/rest/v1/public_busy_slots?select=*&req_date=eq.${encodeURIComponent(d)}`, { headers: H(), cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const rows = await r.json();
     if (reqNum !== busyReqId) return;
@@ -316,18 +268,10 @@ async function loadBusy(d) {
         const rowDate = String(x.req_date || x.date || '').slice(0, 10);
         return !rowDate || rowDate === d;
       })
-      .map(x => {
-        const rawStart = x.start_time ?? x.start ?? '';
-        const rawEnd = x.end_time ?? x.end ?? '';
-        const s = parseMins(rawStart);
-        const e = parseMins(rawEnd);
-        return { s, e };
-      })
+      .map(x => ({ s: parseMins(x.start_time ?? x.start ?? ''), e: parseMins(x.end_time ?? x.end ?? '') }))
       .filter(x => !Number.isNaN(x.s) && !Number.isNaN(x.e) && x.e > x.s)
       .sort((a, b) => a.s - b.s);
-  } catch (e) {
-    console.error('[busy-check error]', e);
-  }
+  } catch (e) { console.error('slots', e); }
 
   if (reqNum !== busyReqId) return;
   refreshTimes();
@@ -335,25 +279,17 @@ async function loadBusy(d) {
 
 /* ---------- children rows: name + age (separate fields) ---------- */
 function addKid() {
-  const wrap = $('#kids');
-  if (wrap.children.length >= 6) return;
-  const row = document.createElement('div');
-  row.className = 'kid';
+  const wrap = $('#kids'); if (wrap.children.length >= 6) return;
+  const row = document.createElement('div'); row.className = 'kid';
   row.innerHTML = `<input name="kidName" placeholder="Nama anak" autocomplete="off" autocapitalize="words" required>
     <div class="age"><input name="kidAge" type="number" inputmode="numeric" min="0" max="17" placeholder="Umur" required>
     <select name="kidUnit"><option value="yrs">tahun</option><option value="mths">bulan</option></select></div>
     <button type="button" class="x" aria-label="Buang anak">✕</button>`;
-  row.querySelector('.x').onclick = () => {
-    if (wrap.children.length > 1) row.remove();
-    else row.querySelectorAll('input').forEach(i => i.value = '');
-  };
+  row.querySelector('.x').onclick = () => { if (wrap.children.length > 1) row.remove(); else row.querySelectorAll('input').forEach(i => i.value = ''); };
   wrap.appendChild(row);
 }
-
 const readKids = () => [...document.querySelectorAll('#kids .kid')].map(r => {
-  const n = titleCase(r.querySelector('[name=kidName]').value);
-  const a = r.querySelector('[name=kidAge]').value.trim();
-  const u = r.querySelector('[name=kidUnit]').value;
+  const n = titleCase(r.querySelector('[name=kidName]').value), a = r.querySelector('[name=kidAge]').value.trim(), u = r.querySelector('[name=kidUnit]').value;
   return n ? { name: n, age: a ? `${a} ${u}` : '' } : null;
 }).filter(Boolean);
 
@@ -363,108 +299,61 @@ document.querySelectorAll('[name=adult]').forEach(r => r.addEventListener('chang
 $('#parent').addEventListener('blur', e => e.target.value = titleCase(e.target.value));
 $('#addKid').onclick = addKid;
 $('#startSel').addEventListener('change', refreshEnds);
-$('#endSel').addEventListener('change', validateSelection);
-
-const rd = $('#reqDate');
-rd.min = rd.value = localToday();
+const rd = $('#reqDate'); rd.min = rd.value = localToday();
 rd.addEventListener('change', () => loadBusy(rd.value));
-
-document.addEventListener('focusin', e => {
-  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) {
-    setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 320);
-  }
-});
+document.addEventListener('focusin', e => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 320); });
 
 /* ---------- submit ---------- */
 const NEW_COLS = ['race', 'kids', 'outing', 'outing_details'];
 async function insert(payload) {
-  const r = await fetch(`${SB_URL}/rest/v1/booking_requests`, {
-    method: 'POST',
-    headers: { ...H(), Prefer: 'return=minimal' },
-    body: JSON.stringify(payload)
-  });
+  const r = await fetch(`${SB_URL}/rest/v1/booking_requests`, { method: 'POST', headers: { ...H(), Prefer: 'return=minimal' }, body: JSON.stringify(payload) });
   if (!r.ok) throw Object.assign(new Error((await r.text()) || 'HTTP ' + r.status), { status: r.status });
 }
-
 $('#reqForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const f = e.target, btn = $('#submitBtn'), msg = $('#formMsg');
-  msg.className = 'msg'; msg.textContent = '';
+  const f = e.target, btn = $('#submitBtn'), msg = $('#formMsg'); msg.className = 'msg'; msg.textContent = '';
   if (f.website.value) return;
-
   const fd = new FormData(f), kids = readKids();
   const digits = String(fd.get('phone') || '').replace(/\D/g, '');
   const startV = fd.get('start_time'), endV = fd.get('end_time');
-  const fail = (t, el) => {
-    msg.className = 'msg err'; msg.textContent = t;
-    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus && el.focus(); }
-  };
-
-  if (!startV || !endV || !free(toM(startV), toM(endV))) {
-    return fail('Slot masa tidak tersedia. Sila pilih masa lain.', $('#startSel'));
-  }
+  const fail = (t, el) => { msg.className = 'msg err'; msg.textContent = t; if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus && el.focus(); } };
+  if (!startV || !endV || !free(toM(startV), toM(endV))) return fail('Slot masa tidak tersedia. Sila pilih masa lain.', $('#startSel'));
   if (!String(fd.get('parent_name')).trim()) return fail('Sila isi nama.', $('#parent'));
   if (digits.length < 9) return fail('No. WhatsApp tidak sah.', $('#phone'));
   if (!fd.get('race')) return fail('Sila pilih bangsa.', $('#race'));
   if (!kids.length) return fail('Sila isi sekurang-kurangnya seorang anak.', $('#kids input'));
   if (!String(fd.get('location')).trim()) return fail('Sila isi lokasi.', $('#location'));
 
-  const adult = fd.get('adult') === 'Yes'
-    ? (String(fd.get('adult_who') || '').trim() ? `Yes - ${String(fd.get('adult_who')).trim()}` : 'Yes')
-    : 'No';
-
+  const adult = fd.get('adult') === 'Yes' ? (String(fd.get('adult_who') || '').trim() ? `Yes - ${String(fd.get('adult_who')).trim()}` : 'Yes') : 'No';
   const payload = {
-    parent_name: titleCase(fd.get('parent_name')),
-    phone: String(fd.get('phone')).trim(),
-    location: String(fd.get('location')).trim(),
-    req_date: fd.get('req_date'),
-    start_time: startV,
-    end_time: endV === '24:00' ? '23:59' : endV,
-    children: kids.map(k => k.age ? `${k.name} (${k.age})` : k.name).join(', '),
-    kids,
-    race: fd.get('race'),
-    outing: fd.get('outing'),
-    outing_details: fd.get('outing') === 'Yes' ? String(fd.get('outing_details') || '').trim() : '',
-    adult_at_home: adult,
-    pickup_dropoff: fd.get('pickup_dropoff') || 'No',
-    notes: String(fd.get('notes') || '').trim(),
-    status: 'pending'
+    parent_name: titleCase(fd.get('parent_name')), phone: String(fd.get('phone')).trim(), location: String(fd.get('location')).trim(),
+    req_date: fd.get('req_date'), start_time: startV, end_time: endV === '24:00' ? '23:59' : endV,
+    children: kids.map(k => k.age ? `${k.name} (${k.age})` : k.name).join(', '), kids,
+    race: fd.get('race'), outing: fd.get('outing'), outing_details: fd.get('outing') === 'Yes' ? String(fd.get('outing_details') || '').trim() : '',
+    adult_at_home: adult, pickup_dropoff: fd.get('pickup_dropoff') || 'No', notes: String(fd.get('notes') || '').trim(), status: 'pending'
   };
-
   btn.disabled = true; btn.textContent = 'Menghantar…';
   try {
-    try {
-      await insert(payload);
-    } catch (err) {
+    try { await insert(payload); }
+    catch (err) {
       if (!/column|PGRST204|42703/i.test(err.message)) throw err;
-      const p2 = { ...payload };
-      NEW_COLS.forEach(c => delete p2[c]);
-      p2.notes = [
-        payload.notes,
-        `Race: ${payload.race}`,
-        payload.outing === 'Yes' ? `Outing/Event: ${payload.outing_details || 'Yes'}` : ''
-      ].filter(Boolean).join(' | ');
+      const p2 = { ...payload }; NEW_COLS.forEach(c => delete p2[c]);
+      p2.notes = [payload.notes, `Race: ${payload.race}`, payload.outing === 'Yes' ? `Outing/Event: ${payload.outing_details || 'Yes'}` : ''].filter(Boolean).join(' | ');
       await insert(p2);
     }
     $('#sum').innerHTML = `📅 ${payload.req_date}<br>⏰ ${fmt12(startV)} – ${fmt12(endV)}<br>👶 ${payload.children}<br>📍 ${payload.location.replace(/</g, '&lt;')}`;
-    f.style.display = 'none'; $('#bar').style.display = 'none'; $('#done').style.display = 'block';
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    f.style.display = 'none'; $('#bar').style.display = 'none'; $('#done').style.display = 'block'; window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
-    console.error(err);
-    fail('Gagal menghantar. Cuba lagi, atau WhatsApp Ticer terus.');
+    console.error(err); fail('Gagal menghantar. Cuba lagi, atau WhatsApp Ticer terus.');
   } finally { btn.disabled = false; btn.textContent = 'Hantar Permintaan'; }
 });
-
 $('#again').onclick = () => {
-  const d = rd.value, f = $('#reqForm');
-  f.reset(); $('#kids').innerHTML = ''; addKid(); rd.value = d;
+  const d = rd.value, f = $('#reqForm'); f.reset(); $('#kids').innerHTML = ''; addKid(); rd.value = d;
   $('#outWrap').classList.remove('show'); $('#adultWrap').classList.add('show');
-  f.style.display = ''; $('#bar').style.display = ''; $('#done').style.display = 'none';
-  loadBusy(d); window.scrollTo({ top: 0, behavior: 'smooth' });
+  f.style.display = ''; $('#bar').style.display = ''; $('#done').style.display = 'none'; loadBusy(d); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
-addKid();
-loadBusy(rd.value);
+addKid(); loadBusy(rd.value);
 </script>
 </body>
 </html>
