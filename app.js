@@ -748,7 +748,7 @@ function renderAvailabilityBox(dateStr, startStr, endStr, ignoreId = '', endDate
   return `<div class="card" id="availBox" style="padding:10px;margin-top:8px">
     <div style="font-size:12px;font-weight:700">Free slots (24h) on ${fmtDate(dateStr)}</div>
     <div style="margin-top:4px">${freeHtml}</div>
-    <div style="margin-top:6px;font-size:12px;font-weight:600">Booked times:</div>
+    <div style="margin-top:6px;font-size:12px;font-weight:600">Slot dah booked:</div>
     ${busyHtml}${conflictHtml}
   </div>`;
 }
