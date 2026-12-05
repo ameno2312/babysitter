@@ -1,259 +1,379 @@
 <!doctype html>
-<html lang="en">
+<html lang="ms">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Booking Request – Ticer Ana's Babysitting</title>
-  <link rel="stylesheet" href="./styles.css">
-  <style>
-    body{max-width:640px;margin:0 auto;padding:16px}
-    .req-card{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:16px;margin-top:12px}
-    .slot-pill{display:inline-block;padding:4px 10px;border-radius:999px;background:#eefbf3;color:#166534;font-size:12px;font-weight:600;margin:3px 4px 3px 0}
-    .busy-pill{display:inline-block;padding:4px 10px;border-radius:999px;background:#fef2f2;color:#b42323;font-size:12px;font-weight:600;margin:3px 4px 3px 0}
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#a98be8">
+<title>Booking Request – Ticer Hana's Babysitting</title>
+<style>
+  :root{--pri:#a98be8;--pri2:#8e6fd8;--pink:#f4a6c6;--ink:#3d3552;--mut:#8b8399;--line:#eadff0;--bg:#fff7fa;--ok:#1d7a46;--err:#b42323}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+  header{background:linear-gradient(135deg,var(--pri),var(--pink));color:#fff;padding:calc(26px + env(safe-area-inset-top)) 20px 54px;border-radius:0 0 30px 30px}
+  header h1{margin:0;font-size:26px;line-height:1.2}header p{margin:6px 0 0;opacity:.92;font-size:15px}
+  .wrap{max-width:560px;margin:-34px auto 0;padding:0 14px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:18px 16px;margin-bottom:14px;box-shadow:0 4px 18px #a98be81f}
+  .card h2{margin:0 0 4px;font-size:17px;display:flex;align-items:center;gap:8px}
+  .num{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--pri);color:#fff;font-size:13px;font-weight:700}
+  .hint{color:var(--mut);font-size:13px;margin:0 0 4px}
+  label.f{display:block;font-weight:600;font-size:14px;margin:16px 0 6px}
+  .opt{font-weight:400;color:var(--mut)}
+  input,select,textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:0 14px;min-height:52px;-webkit-appearance:none;appearance:none}
+  textarea{padding:12px 14px;min-height:96px;resize:vertical}
+  select{background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238b8399' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 16px center;padding-right:40px}
+  input[type=date]{display:block;text-align:left}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 4px #a98be82e}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two>*{min-width:0}
+  .slots{margin-top:10px;font-size:13px}
+  .pill{display:inline-block;padding:5px 11px;border-radius:99px;font-size:12px;font-weight:600;margin:3px 4px 3px 0}
+  .pill.ok{background:#e4f7ec;color:var(--ok)}.pill.busy{background:#fdeaea;color:var(--err)}
+  .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .seg input{position:absolute;opacity:0;pointer-events:none}
+  .seg label{display:grid;place-items:center;min-height:52px;border:1.5px solid var(--line);border-radius:14px;font-weight:600;color:var(--mut);background:#fff;cursor:pointer;transition:.15s}
+  .seg input:checked+label{background:var(--pri);border-color:var(--pri);color:#fff}
+  .seg input:focus-visible+label{box-shadow:0 0 0 4px #a98be82e}
+  .kid{display:grid;grid-template-columns:1fr auto 44px;gap:8px;align-items:center;margin-top:10px}
+  .kid .age{display:grid;grid-template-columns:70px 92px;gap:6px}
+  .kid .age select{padding-right:30px;background-position:right 10px center}
+  .x{width:44px;height:52px;border:0;border-radius:14px;background:#fdeaea;color:var(--err);font-size:18px;cursor:pointer}
+  .add{width:100%;min-height:48px;margin-top:12px;border:1.5px dashed var(--pri);border-radius:14px;background:#f6f1ff;color:var(--pri2);font-weight:600;font-size:15px;cursor:pointer}
+  .extra{display:none;margin-top:10px}.extra.show{display:block}
+  .bar{position:fixed;left:0;right:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:#ffffffee;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--line);z-index:20}
+  .bar>div{max-width:560px;margin:0 auto}
+  .go{width:100%;min-height:54px;border:0;border-radius:16px;background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;font-size:17px;font-weight:700;box-shadow:0 6px 18px #a98be859;cursor:pointer}
+  .go:disabled{opacity:.6}
+  .msg{margin:8px 2px 0;font-size:14px;text-align:center;min-height:20px}.msg.err{color:var(--err)}
+  .hp{position:absolute;left:-9999px;opacity:0;height:0;overflow:hidden}
+  .done{display:none;text-align:center;padding:34px 18px}.done .big{font-size:56px}.done h2{justify-content:center;font-size:21px;margin:10px 0}
+  .sum{text-align:left;background:#f6f1ff;border-radius:14px;padding:12px 14px;margin:16px 0;font-size:14px;line-height:1.75}
+  .again{min-height:50px;padding:0 22px;border:1.5px solid var(--pri);border-radius:14px;background:#fff;color:var(--pri2);font-weight:700;font-size:15px;cursor:pointer}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
 </head>
 <body>
-  <div class="hd">
-    <div>
-      <h1>Babysitting Request 🧸</h1>
-      <p>Semak slot kosong &amp; hantar butiran untuk semakan Ticer Ana</p>
-    </div>
-  </div>
+<header>
+  <h1>Booking Request 🧸</h1>
+  <p>Semak slot kosong &amp; hantar butiran. Ticer Hana akan hubungi anda di WhatsApp.</p>
+</header>
 
-  <div class="req-card" id="slotSummary">
-    <b>📅 Ketersediaan Slot</b>
-    <div class="mut" id="slotStatus" style="margin-top:4px">Pilih tarikh untuk lihat slot kosong &amp; masa yang tersedia.</div>
-    <div id="slotPills" style="margin-top:8px"></div>
-  </div>
+<div class="wrap">
+  <form id="reqForm" novalidate>
+    <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 
-  <form class="req-card" id="reqForm">
-    <label>Parent / Guardian Name *
-      <input type="text" name="parent_name" required placeholder="Contoh: Ismail Sabri">
-    </label>
+    <section class="card">
+      <h2><span class="num">1</span> Tarikh &amp; masa</h2>
+      <p class="hint">Hanya masa yang masih kosong ditunjukkan.</p>
+      <label class="f" for="reqDate">Tarikh *</label>
+      <input type="date" id="reqDate" name="req_date" required>
+      <div class="two">
+        <div><label class="f" for="startSel">Mula *</label><select id="startSel" name="start_time" required></select></div>
+        <div><label class="f" for="endSel">Tamat *</label><select id="endSel" name="end_time" required></select></div>
+      </div>
+      <div class="slots" id="slotStatus">Pilih tarikh untuk lihat slot.</div>
+      <div id="slotPills"></div>
+    </section>
 
-    <label>WhatsApp Number *
-      <input type="tel" name="phone" required placeholder="Contoh: 012-345 6789">
-    </label>
-
-    <label>📍 Location *
-      <input type="text" name="location" required placeholder="Alamat penuh / nama lokasi">
-    </label>
-
-    <label>📅 Date *
-      <input type="date" name="req_date" id="reqDate" required>
-    </label>
-
-    <div class="two">
-      <label>⏰ Start Time *
-        <select name="start_time" id="startSel" required></select>
-      </label>
-      <label>⏰ End Time *
-        <select name="end_time" id="endSel" required></select>
-      </label>
-    </div>
-
-    <label>👶 Child’s Name &amp; Age *
-      <input type="text" name="children" required placeholder="Contoh: Adam (2 yrs), Sofia (5 yrs)">
-    </label>
-
-    <label>🏡 Will any adult be at home? (Yes / No / Who)
-      <input type="text" name="adult_at_home" placeholder="Contoh: Yes - Grandmother / No">
-    </label>
-
-    <label>🚗 Need pick-up/drop-off? (Yes / No)
-      <select name="pickup_dropoff">
-        <option value="No">No</option>
-        <option value="Yes - Pick-up only">Yes - Pick-up only</option>
-        <option value="Yes - Drop-off only">Yes - Drop-off only</option>
-        <option value="Yes - Both">Yes - Both</option>
+    <section class="card">
+      <h2><span class="num">2</span> Maklumat ibu bapa</h2>
+      <label class="f" for="parent">Nama ibu / bapa / penjaga *</label>
+      <input id="parent" name="parent_name" required autocomplete="name" placeholder="Contoh: Siti Aminah" autocapitalize="words">
+      <label class="f" for="phone">No. WhatsApp *</label>
+      <input id="phone" name="phone" type="tel" inputmode="tel" required autocomplete="tel" placeholder="012-345 6789">
+      <label class="f" for="race">Bangsa / Race *</label>
+      <select id="race" name="race" required>
+        <option value="">— Pilih —</option>
+        <option>Malay</option>
+        <option>Chinese</option>
+        <option>Indian</option>
+        <option>Bumiputera Sabah/Sarawak</option>
+        <option>Lain-lain</option>
       </select>
-    </label>
+    </section>
 
-    <label>🍼 Any allergies, medical conditions or special requests?
-      <textarea name="notes" rows="3" placeholder="Alergi makanan, ubat, waktu tidur, atau pesanan khas…"></textarea>
-    </label>
+    <section class="card">
+      <h2><span class="num">3</span> Anak-anak</h2>
+      <p class="hint">Isi nama dan umur setiap anak.</p>
+      <div id="kids"></div>
+      <button type="button" class="add" id="addKid">＋ Tambah anak</button>
+    </section>
 
-    <button class="btn" id="submitBtn" type="submit" style="width:100%;margin-top:12px">Hantar Permintaan</button>
-    <div id="formMsg" class="mut" style="margin-top:10px"></div>
+    <section class="card">
+      <h2><span class="num">4</span> Lokasi &amp; keperluan</h2>
+      <label class="f" for="location">📍 Alamat penuh / lokasi *</label>
+      <textarea id="location" name="location" required rows="2" placeholder="Nama rumah / kondo / taska + alamat penuh"></textarea>
+
+      <label class="f">🏡 Ada orang dewasa di rumah?</label>
+      <div class="seg">
+        <input type="radio" id="ad1" name="adult" value="Yes" checked><label for="ad1">Ada</label>
+        <input type="radio" id="ad0" name="adult" value="No"><label for="ad0">Tiada</label>
+      </div>
+      <div class="extra show" id="adultWrap"><input name="adult_who" placeholder="Siapa? (cth: nenek / suami)" autocomplete="off"></div>
+
+      <label class="f" for="pickup">🚗 Perlu hantar / ambil anak?</label>
+      <select id="pickup" name="pickup_dropoff">
+        <option value="No">Tidak perlu</option>
+        <option value="Yes - Pick-up only">Ambil sahaja</option>
+        <option value="Yes - Drop-off only">Hantar sahaja</option>
+        <option value="Yes - Both">Hantar &amp; ambil</option>
+      </select>
+
+      <label class="f">🎉 Ada outing / acara istimewa sepanjang sesi?</label>
+      <div class="seg">
+        <input type="radio" id="ou0" name="outing" value="No" checked><label for="ou0">Tiada</label>
+        <input type="radio" id="ou1" name="outing" value="Yes"><label for="ou1">Ada</label>
+      </div>
+      <div class="extra" id="outWrap"><textarea name="outing_details" rows="2" placeholder="Ke mana / acara apa? (cth: majlis hari jadi di Sunway Lagoon, 2 pm)"></textarea></div>
+
+      <label class="f" for="notes">🍼 Alahan, keadaan perubatan atau permintaan khas <span class="opt">(pilihan)</span></label>
+      <textarea id="notes" name="notes" placeholder="Alahan makanan, ubat, waktu tidur, pesanan khas…"></textarea>
+    </section>
   </form>
 
-  <script>
-    const SB_URL = 'https://wopmgjwgvcijaxkdiwgu.supabase.co';
-    const SB_KEY = 'sb_publishable_8TLdde97BQd_j--zVRJ1Lw_0LXAgFVx';
+  <section class="card done" id="done">
+    <div class="big">✅</div>
+    <h2>Permintaan dihantar!</h2>
+    <p class="hint">Ticer Hana akan semak dan hubungi anda di WhatsApp.</p>
+    <div class="sum" id="sum"></div>
+    <button class="again" id="again" type="button">Hantar permintaan lain</button>
+  </section>
+</div>
 
-    const sbHeaders = () => ({
-      'apikey': SB_KEY,
-      'Authorization': `Bearer ${SB_KEY}`,
-      'Content-Type': 'application/json'
-    });
+<div class="bar" id="bar"><div>
+  <button class="go" id="submitBtn" type="submit" form="reqForm">Hantar Permintaan</button>
+  <div class="msg" id="formMsg"></div>
+</div></div>
 
-    // 1. Jana pilihan masa setiap 30 minit (7:00 pagi - 10:00 malam)
-    const times = [];
-    for (let m = 7 * 60; m <= 22 * 60; m += 30) {
-      const hh = String(Math.floor(m / 60)).padStart(2, '0');
-      const mm = String(m % 60).padStart(2, '0');
-      times.push(`${hh}:${mm}`);
+<script>
+const SB_URL = 'https://wopmgjwgvcijaxkdiwgu.supabase.co';
+const SB_KEY = 'sb_publishable_8TLdde97BQd_j--zVRJ1Lw_0LXAgFVx';
+const H = () => ({ apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' });
+const $ = s => document.querySelector(s);
+const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/* ---------- helpers ---------- */
+const titleCase = s => String(s || '').trim().replace(/\s+/g, ' ').split(' ')
+  .map(w => (w === w.toUpperCase() && w.length > 3 ? w.toLowerCase() : w)).join(' ')
+  .replace(/(^|[\s\-(])(\p{Ll})/gu, (m, a, b) => a + b.toUpperCase());
+const toM = t => { const [h, m] = String(t || '00:00').slice(0, 5).split(':').map(Number); return h * 60 + m; };
+const fmt12 = t => { const [h, m] = String(t || '00:00').slice(0, 5).split(':').map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/* ---------- time slots (every 30 min, 7:00 am - 10:00 pm) ---------- */
+const times = [];
+for (let m = 7 * 60; m <= 22 * 60; m += 30) {
+  times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+}
+let busy = [];
+const free = (s, e) => e > s && !busy.some(b => s < b.e && e > b.s);
+
+function refreshTimes() {
+  const ss = $('#startSel'), prev = ss.value;
+  const starts = times.filter(t => times.some(x => toM(x) > toM(t) && free(toM(t), toM(x))));
+  ss.innerHTML = starts.length
+    ? starts.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
+    : '<option value="">Penuh</option>';
+  if (starts.includes(prev)) ss.value = prev;
+  refreshEnds();
+  $('#slotStatus').textContent = starts.length ? 'Pilih masa mula & tamat:' : 'Maaf, tarikh ini sudah penuh. Cuba tarikh lain.';
+  $('#slotPills').innerHTML = busy.length
+    ? busy.map(b => `<span class="pill busy">⛔ ${fmt12(b.sStr)} – ${fmt12(b.eStr)}</span>`).join('')
+    : '<span class="pill ok">✅ Tiada slot penuh pada tarikh ini</span>';
+}
+
+function refreshEnds() {
+  const s = $('#startSel').value, es = $('#endSel'), prev = es.value;
+  if (!s) { es.innerHTML = '<option value="">-</option>'; return; }
+  const startMin = toM(s);
+  const ends = times.filter(t => free(startMin, toM(t)));
+  es.innerHTML = ends.length
+    ? ends.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
+    : '<option value="">-</option>';
+  if (ends.includes(prev)) {
+    es.value = prev;
+  } else {
+    const twoHr = ends.find(t => toM(t) >= startMin + 120);
+    es.value = twoHr || ends[ends.length - 1] || '';
+  }
+}
+
+async function loadBusy(d) {
+  busy = [];
+  if (!d) return refreshTimes();
+  $('#slotStatus').textContent = 'Menyemak ketersediaan…';
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/public_busy_slots?select=req_date,start_time,end_time&req_date=eq.${encodeURIComponent(d)}`, { headers: H(), cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    busy = (await r.json())
+      .map(x => {
+        const sStr = String(x.start_time).slice(0, 5);
+        const eStr = String(x.end_time).slice(0, 5);
+        return { sStr, eStr, s: toM(sStr), e: toM(eStr) };
+      })
+      .filter(x => x.e > x.s)
+      .sort((a, b) => a.s - b.s);
+  } catch (e) { console.error('slots', e); }
+  refreshTimes();
+}
+
+/* ---------- children rows: name + age (separate fields) ---------- */
+function addKid() {
+  const wrap = $('#kids');
+  if (wrap.children.length >= 6) return;
+  const row = document.createElement('div');
+  row.className = 'kid';
+  row.innerHTML = `<input name="kidName" placeholder="Nama anak" autocomplete="off" autocapitalize="words" required>
+    <div class="age"><input name="kidAge" type="number" inputmode="numeric" min="0" max="17" placeholder="Umur" required>
+    <select name="kidUnit"><option value="yrs">tahun</option><option value="mths">bulan</option></select></div>
+    <button type="button" class="x" aria-label="Buang anak">✕</button>`;
+  row.querySelector('.x').onclick = () => {
+    if (wrap.children.length > 1) row.remove();
+    else row.querySelectorAll('input').forEach(i => i.value = '');
+  };
+  wrap.appendChild(row);
+}
+
+const readKids = () => [...document.querySelectorAll('#kids .kid')].map(r => {
+  const n = titleCase(r.querySelector('[name=kidName]').value);
+  const a = r.querySelector('[name=kidAge]').value.trim();
+  const u = r.querySelector('[name=kidUnit]').value;
+  return n ? { name: n, age: a ? `${a} ${u}` : '' } : null;
+}).filter(Boolean);
+
+/* ---------- toggles & mobile keyboard scroll ---------- */
+document.querySelectorAll('[name=outing]').forEach(r => r.addEventListener('change', () => {
+  $('#outWrap').classList.toggle('show', document.querySelector('[name=outing]:checked').value === 'Yes');
+}));
+document.querySelectorAll('[name=adult]').forEach(r => r.addEventListener('change', () => {
+  $('#adultWrap').classList.toggle('show', document.querySelector('[name=adult]:checked').value === 'Yes');
+}));
+$('#parent').addEventListener('blur', e => e.target.value = titleCase(e.target.value));
+$('#addKid').onclick = addKid;
+$('#startSel').addEventListener('change', refreshEnds);
+const rd = $('#reqDate');
+rd.min = rd.value = localToday();
+rd.addEventListener('change', () => loadBusy(rd.value));
+document.addEventListener('focusin', e => {
+  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) {
+    setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 320);
+  }
+});
+
+/* ---------- submit ---------- */
+const NEW_COLS = ['race', 'kids', 'outing', 'outing_details'];
+async function insert(payload) {
+  const r = await fetch(`${SB_URL}/rest/v1/booking_requests`, {
+    method: 'POST',
+    headers: { ...H(), Prefer: 'return=minimal' },
+    body: JSON.stringify(payload)
+  });
+  if (!r.ok) throw Object.assign(new Error((await r.text()) || 'HTTP ' + r.status), { status: r.status });
+}
+
+$('#reqForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, btn = $('#submitBtn'), msg = $('#formMsg');
+  msg.className = 'msg';
+  msg.textContent = '';
+  if (f.website.value) return;
+
+  const fd = new FormData(f), kids = readKids();
+  const digits = String(fd.get('phone') || '').replace(/\D/g, '');
+  const startV = fd.get('start_time'), endV = fd.get('end_time');
+  const fail = (t, el) => {
+    msg.className = 'msg err';
+    msg.textContent = t;
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus && el.focus(); }
+  };
+
+  if (!startV || !endV || !free(toM(startV), toM(endV))) return fail('Slot masa tidak tersedia. Sila pilih masa lain.', $('#startSel'));
+  if (!String(fd.get('parent_name')).trim()) return fail('Sila isi nama.', $('#parent'));
+  if (digits.length < 9) return fail('No. WhatsApp tidak sah.', $('#phone'));
+  if (!fd.get('race')) return fail('Sila pilih bangsa.', $('#race'));
+  if (!kids.length) return fail('Sila isi sekurang-kurangnya seorang anak.', $('#kids input'));
+  if (!String(fd.get('location')).trim()) return fail('Sila isi lokasi.', $('#location'));
+
+  const adult = fd.get('adult') === 'Yes'
+    ? (String(fd.get('adult_who') || '').trim() ? `Yes - ${String(fd.get('adult_who')).trim()}` : 'Yes')
+    : 'No';
+  const outingVal = fd.get('outing') || 'No';
+  const outingDetails = outingVal === 'Yes' ? String(fd.get('outing_details') || '').trim() : '';
+
+  const payload = {
+    parent_name: titleCase(fd.get('parent_name')),
+    phone: String(fd.get('phone')).trim(),
+    location: String(fd.get('location')).trim(),
+    req_date: fd.get('req_date'),
+    start_time: startV,
+    end_time: endV,
+    children: kids.map(k => k.age ? `${k.name} (${k.age})` : k.name).join(', '),
+    kids,
+    race: fd.get('race'),
+    outing: outingVal,
+    outing_details: outingDetails,
+    adult_at_home: adult,
+    pickup_dropoff: fd.get('pickup_dropoff') || 'No',
+    notes: String(fd.get('notes') || '').trim(),
+    status: 'pending'
+  };
+
+  btn.disabled = true;
+  btn.textContent = 'Menghantar…';
+  try {
+    try {
+      await insert(payload);
+    } catch (err) {
+      if (!/column|PGRST204|42703/i.test(err.message)) throw err;
+      const p2 = { ...payload };
+      NEW_COLS.forEach(c => delete p2[c]);
+      p2.notes = [
+        payload.notes,
+        `Race: ${payload.race}`,
+        payload.outing === 'Yes' ? `Outing/Event: ${payload.outing_details || 'Yes'}` : ''
+      ].filter(Boolean).join(' | ');
+      await insert(p2);
     }
 
-    const toM = t => {
-      const [h, m] = String(t || '00:00').slice(0, 5).split(':').map(Number);
-      return h * 60 + m;
-    };
-    const fmt12 = t => {
-      const [h, m] = String(t || '00:00').slice(0, 5).split(':').map(Number);
-      return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
-    };
+    $('#sum').innerHTML = `
+      👤 <b>${esc(payload.parent_name)}</b> (${esc(payload.race)})<br>
+      📅 ${esc(payload.req_date)}<br>
+      ⏰ ${fmt12(startV)} – ${fmt12(endV)}<br>
+      👶 ${esc(payload.children)}<br>
+      📍 ${esc(payload.location)}
+      ${payload.outing === 'Yes' ? `<br>🎉 Outing: ${esc(payload.outing_details || 'Ya')}` : ''}
+    `;
+    f.style.display = 'none';
+    $('#bar').style.display = 'none';
+    $('#done').style.display = 'block';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (err) {
+    console.error(err);
+    fail('Gagal menghantar. Cuba lagi, atau WhatsApp Ticer terus.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Hantar Permintaan';
+  }
+});
 
-    let busyRanges = [];
+$('#again').onclick = () => {
+  const d = rd.value, f = $('#reqForm');
+  f.reset();
+  $('#kids').innerHTML = '';
+  addKid();
+  rd.value = d;
+  $('#outWrap').classList.remove('show');
+  $('#adultWrap').classList.add('show');
+  $('#formMsg').className = 'msg';
+  $('#formMsg').textContent = '';
+  f.style.display = '';
+  $('#bar').style.display = '';
+  $('#done').style.display = 'none';
+  loadBusy(d);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
 
-    const isSlotFree = (sMin, eMin) =>
-      eMin > sMin && !busyRanges.some(b => sMin < b.e && eMin > b.s);
-
-    function refreshTimeDropdowns() {
-      const startSel = document.getElementById('startSel');
-      const endSel = document.getElementById('endSel');
-      const pills = document.getElementById('slotPills');
-      const status = document.getElementById('slotStatus');
-
-      const validStarts = times.filter(t => {
-        const s = toM(t);
-        return times.some(et => toM(et) > s && isSlotFree(s, toM(et)));
-      });
-
-      startSel.innerHTML = validStarts.length
-        ? validStarts.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
-        : `<option value="">Tiada slot kosong</option>`;
-
-      refreshEndDropdown();
-
-      const busyHtml = busyRanges.length
-        ? busyRanges.map(b => `<span class="busy-pill">⛔ ${fmt12(b.sStr)} – ${fmt12(b.eStr)} (Penuh)</span>`).join('')
-        : `<span class="slot-pill">✅ Tiada slot penuh pada tarikh ini</span>`;
-
-      status.textContent = validStarts.length
-        ? 'Pilih masa mula & tamat daripada pilihan yang masih tersedia:'
-        : 'Maaf, hari ini dah penuh.';
-      pills.innerHTML = busyHtml;
-    }
-
-    function refreshEndDropdown() {
-      const startVal = document.getElementById('startSel').value;
-      const endSel = document.getElementById('endSel');
-      if (!startVal) {
-        endSel.innerHTML = `<option value="">-</option>`;
-        return;
-      }
-      const s = toM(startVal);
-      const validEnds = times.filter(t => {
-        const e = toM(t);
-        return e > s && isSlotFree(s, e);
-      });
-      endSel.innerHTML = validEnds.length
-        ? validEnds.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
-        : `<option value="">Tiada masa tamat tersedia</option>`;
-    }
-
-    async function loadBusySlots(dateStr) {
-      const status = document.getElementById('slotStatus');
-      const pills = document.getElementById('slotPills');
-      busyRanges = [];
-
-      if (!dateStr || !SB_URL || !SB_KEY) {
-        refreshTimeDropdowns();
-        return;
-      }
-
-      status.textContent = 'Menyemak ketersediaan slot…';
-      pills.innerHTML = '';
-
-      try {
-        const url = `${SB_URL}/rest/v1/public_busy_slots?select=req_date,start_time,end_time&req_date=eq.${encodeURIComponent(dateStr)}`;
-        const res = await fetch(url, { headers: sbHeaders(), cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const rows = await res.json();
-
-        busyRanges = (Array.isArray(rows) ? rows : [])
-          .map(r => {
-            const sStr = String(r.start_time || '').slice(0, 5);
-            const eStr = String(r.end_time || '').slice(0, 5);
-            return { sStr, eStr, s: toM(sStr), e: toM(eStr) };
-          })
-          .filter(x => x.e > x.s)
-          .sort((a, b) => a.s - b.s);
-      } catch (err) {
-        console.error('Gagal semak slot:', err);
-      }
-
-      refreshTimeDropdowns();
-    }
-
-    const reqDate = document.getElementById('reqDate');
-    reqDate.value = new Date().toISOString().slice(0, 10);
-    document.getElementById('startSel').addEventListener('change', refreshEndDropdown);
-    reqDate.addEventListener('change', () => loadBusySlots(reqDate.value));
-
-    document.getElementById('reqForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      const form = e.target;
-      const btn = document.getElementById('submitBtn');
-      const msg = document.getElementById('formMsg');
-
-      if (!SB_URL || !SB_KEY) {
-        msg.textContent = 'Ralat konfigurasi Supabase.';
-        return;
-      }
-
-      const fd = new FormData(form);
-      const startVal = fd.get('start_time');
-      const endVal = fd.get('end_time');
-      if (!startVal || !endVal || !isSlotFree(toM(startVal), toM(endVal))) {
-        msg.textContent = 'Slot masa yang dipilih tidak tersedia. Sila pilih masa lain.';
-        return;
-      }
-
-      const payload = {
-        parent_name: String(fd.get('parent_name') || '').trim(),
-        phone: String(fd.get('phone') || '').trim(),
-        location: String(fd.get('location') || '').trim(),
-        req_date: String(fd.get('req_date') || '').trim(),
-        start_time: startVal,
-        end_time: endVal,
-        children: String(fd.get('children') || '').trim(),
-        adult_at_home: String(fd.get('adult_at_home') || '').trim(),
-        pickup_dropoff: String(fd.get('pickup_dropoff') || 'No').trim(),
-        notes: String(fd.get('notes') || '').trim(),
-        status: 'pending'
-      };
-
-      btn.disabled = true;
-      btn.textContent = 'Menghantar…';
-      msg.textContent = '';
-
-      try {
-        const res = await fetch(`${SB_URL}/rest/v1/booking_requests`, {
-          method: 'POST',
-          headers: { ...sbHeaders(), 'Prefer': 'return=minimal' },
-          body: JSON.stringify(payload)
-        });
-        if (!res.ok) {
-          const errText = await res.text();
-          throw new Error(errText || `HTTP ${res.status}`);
-        }
-        msg.innerHTML = '<span style="color:#166534;font-weight:600">✅ Permintaan berjaya dihantar! Ticer Ana akan semak dan hubungi anda.</span>';
-        const chosenDate = payload.req_date;
-        form.reset();
-        reqDate.value = chosenDate;
-        await loadBusySlots(chosenDate);
-      } catch (err) {
-        console.error('Gagal hantar permintaan:', err);
-        msg.innerHTML = `<span style="color:#b42323">❌ Gagal menghantar permintaan: ${err.message}</span>`;
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Hantar Permintaan';
-      }
-    });
-
-    loadBusySlots(reqDate.value);
-  </script>
+addKid();
+loadBusy(rd.value);
+</script>
 </body>
 </html>
