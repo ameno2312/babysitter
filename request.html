@@ -25,8 +25,8 @@
   input[type=date]{display:block;text-align:left}
   input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 4px #a98be82e}
   .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two>*{min-width:0}
-  .slots{margin-top:10px;font-size:13px}
-  .pill{display:inline-block;padding:5px 11px;border-radius:99px;font-size:12px;font-weight:600;margin:3px 4px 3px 0}
+  .slots{margin-top:10px;font-size:13px;color:var(--mut)}
+  .pill{display:inline-block;padding:5px 11px;border-radius:99px;font-size:12px;font-weight:600;margin:6px 4px 0 0}
   .pill.ok{background:#e4f7ec;color:var(--ok)}.pill.busy{background:#fdeaea;color:var(--err)}
   .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .seg input{position:absolute;opacity:0;pointer-events:none}
@@ -66,12 +66,12 @@
       <p class="hint">Hanya masa yang masih kosong ditunjukkan.</p>
       <label class="f" for="reqDate">Tarikh *</label>
       <input type="date" id="reqDate" name="req_date" required>
+      <div class="slots" id="slotStatus">Pilih tarikh untuk lihat slot.</div>
+      <div id="slotPills"></div>
       <div class="two">
         <div><label class="f" for="startSel">Mula *</label><select id="startSel" name="start_time" required></select></div>
         <div><label class="f" for="endSel">Tamat *</label><select id="endSel" name="end_time" required></select></div>
       </div>
-      <div class="slots" id="slotStatus">Pilih tarikh untuk lihat slot.</div>
-      <div id="slotPills"></div>
     </section>
 
     <section class="card">
