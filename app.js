@@ -376,9 +376,14 @@ function requestsSheet() {
     const matchBadge = matched ? `<span class="tag ok">Matched: ${esc(cname(matched))}</span>` : `<span class="tag warn">New client</span>`;
     return `
       <div class="card" style="margin-top:10px" data-req-card="${esc(r.id)}">
-        <div>
-          <b>${esc(titleCase(r.parent_name))}</b> ${matchBadge}
-          <div class="mut">${esc(r.phone)}${r.race ? ` • ${esc(r.race)}` : ''}</div>
+        <div class="row" style="align-items:flex-start;gap:8px">
+          <div style="flex:1;min-width:0">
+            <b>${esc(titleCase(r.parent_name))}</b> ${matchBadge}
+            <div class="mut">${esc(r.phone)}${r.race ? ` • ${esc(r.race)}` : ''}</div>
+          </div>
+          <button type="button" class="btn mini" style="background:#fff5f5;color:#b42323;flex:0 0 auto" data-act="removeRequest" data-id="${esc(r.id)}" aria-label="Remove request">🗑</button>
+        </div>
+        <div style="margin-top:4px">
           <div class="mut">📅 ${esc(reqDateRangeText(r))} (${esc(String(r.start_time).slice(0, 5))}–${esc(String(r.end_time).slice(0, 5))})</div>
           <div class="mut">📍 ${esc(r.location)}</div>
           <div class="mut">👶 ${esc(kidsText(reqKids(r)) || r.children)}</div>
@@ -387,17 +392,16 @@ function requestsSheet() {
           ${r.pickup_dropoff && r.pickup_dropoff !== 'No' ? `<div class="mut">🚗 Pick-up/drop-off: ${esc(r.pickup_dropoff)}</div>` : ''}
           ${r.notes ? `<div class="mut">🍼 Notes: ${esc(r.notes)}</div>` : ''}
         </div>
-        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn alt" data-act="quoteRequest" data-id="${esc(r.id)}">📋 Create Quotation</button>
-          <button type="button" class="btn ok" data-act="useRequest" data-id="${esc(r.id)}">Submit Booking</button>
-          <button type="button" class="btn del" style="width:auto;margin:0" data-act="removeRequest" data-id="${esc(r.id)}">🗑 Remove</button>
+        <div class="row" style="margin-top:10px;gap:8px">
+          <button type="button" class="btn sm alt" style="flex:1" data-act="quoteRequest" data-id="${esc(r.id)}">📋 To Quotation</button>
+          <button type="button" class="btn sm ok" style="flex:1" data-act="useRequest" data-id="${esc(r.id)}">Use &amp; Fill Form</button>
         </div>
       </div>`;
   }).join('') : `<p class="mut">Tiada permintaan baru buat masa ini.</p>`;
   sheet(`<h2>Incoming Requests (${list.length})</h2>${itemsHtml}`);
 }
 
-function prepareRequestDraft(r, targetStatus = 'confirmed', keepReqAfterSave = false) {
+function prepareRequestDraft(r, targetStatus = 'confirmed') {
   const kids = reqKids(r), addr = String(r.location || '').trim();
   let client = findMatchingClient(r), loc = null;
   if (client) {
@@ -423,7 +427,6 @@ function prepareRequestDraft(r, targetStatus = 'confirmed', keepReqAfterSave = f
   const sd = String(r.req_date || Store.today()).slice(0, 10);
   const ed = extractReqEndDate(r);
   state.activeRequestId = r.id;
-  state.keepRequestOnQuote = !!keepReqAfterSave;
   bookingForm(null, targetStatus, {
     clientId: client.id, date: sd, endDate: ed,
     start: String(r.start_time || '').slice(0, 5), end: String(r.end_time || '').slice(0, 5),
@@ -434,11 +437,11 @@ function prepareRequestDraft(r, targetStatus = 'confirmed', keepReqAfterSave = f
 }
 
 function useRequest(r) {
-  prepareRequestDraft(r, 'confirmed', false);
+  prepareRequestDraft(r, 'confirmed');
 }
 
 function quoteRequest(r) {
-  prepareRequestDraft(r, 'inquiry', true);
+  prepareRequestDraft(r, 'inquiry');
 }
 
 /* ------------------------------ HOME ------------------------------ */
@@ -959,7 +962,6 @@ function collectBookingForm(form) {
 
 function saveBookingFromForm(form, options = {}) {
   const reqId = state.activeRequestId;
-  const keepReq = !!state.keepRequestOnQuote && (options.forceStatus === 'inquiry' || (!options.forceStatus && form.elements.status && form.elements.status.value === 'inquiry'));
   const data = collectBookingForm(form);
   if (!data.clientId || data.clientId === '__new__') { toast('Please select a client'); return null; }
   if (!data.date || !data.start || !data.end) { toast('Please fill in date and time'); return null; }
@@ -974,9 +976,8 @@ function saveBookingFromForm(form, options = {}) {
   const saved = Store.saveBooking({ ...(old || {}), ...data });
   if (options.close !== false) closeSheet();
   state.activeRequestId = null;
-  state.keepRequestOnQuote = false;
 
-  if (reqId && saved && saved.id && !keepReq) {
+  if (reqId && saved && saved.id) {
     const ridStr = String(reqId);
     deletedReq.add(ridStr);
     state.pendingRequests = (state.pendingRequests || []).filter(x => String(x.id) !== ridStr);
@@ -1223,7 +1224,7 @@ document.addEventListener('click', e => {
   if (a === 'removeRequest') {
     if (!id) return;
     if (!confirm('Padam permintaan ni?')) return;
-    t.disabled = true; t.textContent = 'Memadam…';
+    t.disabled = true; t.textContent = '…';
     Store.requests.remove(id)
       .then(() => {
         deletedReq.add(String(id));
@@ -1234,7 +1235,7 @@ document.addEventListener('click', e => {
       })
       .catch(err => {
         console.error('[removeRequest]', err);
-        t.disabled = false; t.textContent = '🗑 Remove';
+        t.disabled = false; t.textContent = '🗑';
         alert('Gagal padam: ' + (err && err.message ? err.message : 'Ralat tidak diketahui'));
       });
     return;
@@ -1254,8 +1255,8 @@ document.addEventListener('click', e => {
   if (a === 'mpYear') return monthPicker(+id);
   if (a === 'setMonth') { state.month = id; state.homeDetail = null; closeSheet(); return render(true); }
   if (a === 'money') { state.money = id; return render(true); }
-  if (a === 'newBooking') { state.activeRequestId = null; state.keepRequestOnQuote = false; return bookingForm(null, 'confirmed'); }
-  if (a === 'newQuote') { state.activeRequestId = null; state.keepRequestOnQuote = false; return bookingForm(null, 'inquiry'); }
+  if (a === 'newBooking') { state.activeRequestId = null; return bookingForm(null, 'confirmed'); }
+  if (a === 'newQuote') { state.activeRequestId = null; return bookingForm(null, 'inquiry'); }
   if (a === 'editBooking') return bookingForm(id);
   if (a === 'useQuote' || a === 'confirmQuote') return bookingForm(id, 'confirmed', { status: 'confirmed' });
   if (a === 'setConfirmed') { const f = $('#sheet form[data-form="booking"]'); if (f) { f.elements.status.value = 'confirmed'; const bn = t.closest('.qbanner'); if (bn) bn.outerHTML = '<div class="qbanner ok">✅ Status: Confirmed – isi deposit (kalau dah bayar) lepas tu tekan Save.</div>'; } return; }
