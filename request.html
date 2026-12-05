@@ -70,7 +70,7 @@
         <div><label class="f" for="startSel">Mula *</label><select id="startSel" name="start_time" required></select></div>
         <div><label class="f" for="endSel">Tamat *</label><select id="endSel" name="end_time" required></select></div>
       </div>
-      <div class="slots" id="slotStatus">Pilih tarikh untuk lihat slot.</div>
+      <div class="slots" id="slotStatus">Pilih tarikh untuk semak ketersediaan slot.</div>
       <div id="slotPills"></div>
     </section>
 
@@ -157,6 +157,11 @@ const titleCase = s => String(s || '').trim().replace(/\s+/g, ' ').split(' ')
   .replace(/(^|[\s\-(])(\p{Ll})/gu, (m, a, b) => a + b.toUpperCase());
 const toM = t => { const [h, m] = String(t || '00:00').slice(0, 5).split(':').map(Number); return h * 60 + m; };
 const fmt12 = t => { const [h, m] = String(t || '00:00').slice(0, 5).split(':').map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+const fmtDateMY = iso => {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+};
 const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /* ---------- time slots (every 30 min, 7:00 am - 10:00 pm) ---------- */
@@ -167,6 +172,46 @@ for (let m = 7 * 60; m <= 22 * 60; m += 30) {
 let busy = [];
 const free = (s, e) => e > s && !busy.some(b => s < b.e && e > b.s);
 
+function getRangeStatus() {
+  const d = $('#reqDate').value;
+  const sVal = $('#startSel').value;
+  const eVal = $('#endSel').value;
+  const dLabel = fmtDateMY(d);
+
+  if (!d) {
+    return { type: 'info', text: 'Pilih tarikh untuk semak ketersediaan slot.' };
+  }
+
+  const hasAnyStart = times.some(t => times.some(x => toM(x) > toM(t) && free(toM(t), toM(x))));
+  if (!hasAnyStart) {
+    return { type: 'err', text: `Maaf, semua slot pada ${dLabel} sudah penuh. Sila pilih tarikh lain.` };
+  }
+
+  if (!sVal || !eVal) {
+    return { type: 'err', text: `Tiada slot tamat yang kosong selepas waktu mula yang dipilih pada ${dLabel}.` };
+  }
+
+  const sMin = toM(sVal);
+  const eMin = toM(eVal);
+  if (!free(sMin, eMin)) {
+    return { type: 'err', text: `Slot ${fmt12(sVal)} – ${fmt12(eVal)} pada ${dLabel} bertindih dengan masa penuh. Sila pilih masa lain.` };
+  }
+
+  return { type: 'ok', text: `✅ Ada slot kosong: ${fmt12(sVal)} – ${fmt12(eVal)} pada ${dLabel}.` };
+}
+
+function updateSlotSummary() {
+  const st = getRangeStatus();
+  const el = $('#slotStatus');
+  el.textContent = st.text;
+  el.style.color = st.type === 'err' ? 'var(--err)' : st.type === 'ok' ? 'var(--ok)' : 'var(--mut)';
+  el.style.fontWeight = st.type === 'info' ? '400' : '600';
+
+  $('#slotPills').innerHTML = busy.length
+    ? busy.map(b => `<span class="pill busy">⛔ ${fmt12(b.sStr)} – ${fmt12(b.eStr)}</span>`).join('')
+    : '<span class="pill ok">✅ Tiada slot penuh pada tarikh ini</span>';
+}
+
 function refreshTimes() {
   const ss = $('#startSel'), prev = ss.value;
   const starts = times.filter(t => times.some(x => toM(x) > toM(t) && free(toM(t), toM(x))));
@@ -175,15 +220,15 @@ function refreshTimes() {
     : '<option value="">Penuh</option>';
   if (starts.includes(prev)) ss.value = prev;
   refreshEnds();
-  $('#slotStatus').textContent = starts.length ? 'Pilih masa mula & tamat:' : 'Maaf, tarikh ini sudah penuh. Cuba tarikh lain.';
-  $('#slotPills').innerHTML = busy.length
-    ? busy.map(b => `<span class="pill busy">⛔ ${fmt12(b.sStr)} – ${fmt12(b.eStr)}</span>`).join('')
-    : '<span class="pill ok">✅ Tiada slot penuh pada tarikh ini</span>';
 }
 
 function refreshEnds() {
   const s = $('#startSel').value, es = $('#endSel'), prev = es.value;
-  if (!s) { es.innerHTML = '<option value="">-</option>'; return; }
+  if (!s) {
+    es.innerHTML = '<option value="">-</option>';
+    updateSlotSummary();
+    return;
+  }
   const startMin = toM(s);
   const ends = times.filter(t => free(startMin, toM(t)));
   es.innerHTML = ends.length
@@ -195,12 +240,15 @@ function refreshEnds() {
     const twoHr = ends.find(t => toM(t) >= startMin + 120);
     es.value = twoHr || ends[ends.length - 1] || '';
   }
+  updateSlotSummary();
 }
 
 async function loadBusy(d) {
   busy = [];
   if (!d) return refreshTimes();
-  $('#slotStatus').textContent = 'Menyemak ketersediaan…';
+  $('#slotStatus').style.color = 'var(--mut)';
+  $('#slotStatus').style.fontWeight = '400';
+  $('#slotStatus').textContent = 'Menyemak ketersediaan slot…';
   try {
     const r = await fetch(`${SB_URL}/rest/v1/public_busy_slots?select=req_date,start_time,end_time&req_date=eq.${encodeURIComponent(d)}`, { headers: H(), cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -250,6 +298,7 @@ document.querySelectorAll('[name=adult]').forEach(r => r.addEventListener('chang
 $('#parent').addEventListener('blur', e => e.target.value = titleCase(e.target.value));
 $('#addKid').onclick = addKid;
 $('#startSel').addEventListener('change', refreshEnds);
+$('#endSel').addEventListener('change', updateSlotSummary);
 const rd = $('#reqDate');
 rd.min = rd.value = localToday();
 rd.addEventListener('change', () => loadBusy(rd.value));
@@ -336,7 +385,7 @@ $('#reqForm').addEventListener('submit', async e => {
 
     $('#sum').innerHTML = `
       👤 <b>${esc(payload.parent_name)}</b> (${esc(payload.race)})<br>
-      📅 ${esc(payload.req_date)}<br>
+      📅 ${esc(fmtDateMY(payload.req_date))}<br>
       ⏰ ${fmt12(startV)} – ${fmt12(endV)}<br>
       👶 ${esc(payload.children)}<br>
       📍 ${esc(payload.location)}
