@@ -62,8 +62,10 @@
     <section class="card">
       <h2><span class="num">1</span> Tarikh &amp; masa</h2>
       <p class="hint">Hanya masa yang masih kosong ditunjukkan.</p>
-      <label class="f" for="reqDate">Tarikh *</label>
-      <input type="date" id="reqDate" name="req_date" required>
+      <div class="two" style="margin-top:10px">
+        <div><label class="f" for="reqDate" style="margin-top:6px">Tarikh mula *</label><input type="date" id="reqDate" name="req_date" required></div>
+        <div><label class="f" for="endDate" style="margin-top:6px">Tarikh tamat *</label><input type="date" id="endDate" name="end_date" required></div>
+      </div>
       <p class="hint" style="margin-top:14px">Sila pilih masa mula dan tamat:</p>
       <div class="two" style="margin-top:0">
         <div><label class="f" for="startSel" style="margin-top:6px">Mula *</label><select id="startSel" name="start_time" required></select></div>
@@ -149,6 +151,7 @@ const titleCase = s => String(s || '').trim().replace(/\s+/g, ' ').split(' ').ma
 function parseMins(val) {
   if (val == null || val === '') return NaN;
   const raw = String(val).trim();
+  if (raw === '24:00' || raw === '24:00:00') return 1440;
   if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(raw)) {
     const [h, m] = raw.split(':').map(Number);
     return h * 60 + m;
@@ -167,6 +170,7 @@ function parseMins(val) {
 
 const toM = t => parseMins(t);
 const fmtMins12 = mins => {
+  if (mins === 1440) return '12:00 am';
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
@@ -179,43 +183,181 @@ const localToday = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+const nowMins = () => {
+  const d = new Date();
+  return d.getHours() * 60 + d.getMinutes();
+};
+const minAllowedMinsForDate = d => (d && d === localToday() ? nowMins() : -1);
 
-/* ---------- time slots (every 30 min, 12:00 am - 11:30 pm) ---------- */
-const times = [];
-for (let m = 0; m <= 23 * 60 + 30; m += 30) {
-  times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+function parseIsoDate(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d);
 }
 
-let busy = [];
+function enumerateDates(startIso, endIso) {
+  const s = parseIsoDate(startIso);
+  const e = parseIsoDate(endIso);
+  if (!s || !e || e < s) return [];
+  const out = [];
+  for (let cur = new Date(s); cur <= e; cur.setDate(cur.getDate() + 1)) {
+    out.push(`${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`);
+  }
+  return out;
+}
+
+/* ---------- time slots (every 30 min, 12:00 am - 11:30 pm start, up to 12:00 am end) ---------- */
+const times = [];
+for (let m = 0; m <= 24 * 60; m += 30) {
+  times.push(m === 1440 ? '24:00' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+}
+const startTimes = times.slice(0, -1);
+
+// busyByDate: { '2026-12-05': [{ s, e }], '2026-12-06': [{ s, e }] }
+let busyByDate = {};
 let busyReqId = 0;
 
-// Slot bebas jika end > start dan tidak bertindih dengan mana-mana slot sibuk (termasuk titik sentuh tepi)
-const free = (s, e) => !Number.isNaN(s) && !Number.isNaN(e) && e > s && !busy.some(b => s < b.e && e > b.s);
+function getSelectedAbsRange(sVal, eVal) {
+  const dStart = $('#reqDate').value;
+  const dEnd = $('#endDate').value || dStart;
+  const sM = toM(sVal);
+  const eM = toM(eVal);
+  const sDate = parseIsoDate(dStart);
+  const eDate = parseIsoDate(dEnd);
+  if (!sDate || !eDate || Number.isNaN(sM) || Number.isNaN(eM)) return null;
+
+  const dayDiff = Math.round((eDate - sDate) / 86400000);
+  if (dayDiff < 0) return null;
+
+  const absStart = sM;
+  const absEnd = dayDiff * 1440 + eM;
+  if (absEnd <= absStart) return null;
+  return { absStart, absEnd };
+}
+
+function getBusyAbsIntervals() {
+  const dStart = $('#reqDate').value;
+  const dEnd = $('#endDate').value || dStart;
+  const dates = enumerateDates(dStart, dEnd);
+  const sDate = parseIsoDate(dStart);
+  if (!sDate || !dates.length) return [];
+
+  const intervals = [];
+  dates.forEach(iso => {
+    const cur = parseIsoDate(iso);
+    const offset = Math.round((cur - sDate) / 86400000) * 1440;
+    (busyByDate[iso] || []).forEach(b => {
+      intervals.push({ s: offset + b.s, e: offset + b.e });
+    });
+  });
+  return intervals;
+}
+
+const free = (s, e) => {
+  if (Number.isNaN(s) || Number.isNaN(e)) return false;
+  const cut = minAllowedMinsForDate($('#reqDate').value);
+  if (cut >= 0 && s < cut) return false;
+  const abs = getSelectedAbsRange(
+    `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`,
+    e === 1440 ? '24:00' : `${String(Math.floor(e / 60)).padStart(2, '0')}:${String(e % 60).padStart(2, '0')}`
+  );
+  if (!abs) return false;
+  return !getBusyAbsIntervals().some(b => abs.absStart < b.e && abs.absEnd > b.s);
+};
 
 function canStartAt(startMins) {
-  return times.some(t => {
-    const endMins = toM(t);
-    return endMins > startMins && free(startMins, endMins);
-  });
+  const cut = minAllowedMinsForDate($('#reqDate').value);
+  if (cut >= 0 && startMins < cut) return false;
+  const dStart = $('#reqDate').value;
+  const dEnd = $('#endDate').value || dStart;
+  const sDate = parseIsoDate(dStart);
+  const eDate = parseIsoDate(dEnd);
+  if (!sDate || !eDate || eDate < sDate) return false;
+
+  const dayDiff = Math.round((eDate - sDate) / 86400000);
+  const absStart = startMins;
+  const busyAbs = getBusyAbsIntervals();
+
+  if (dayDiff === 0) {
+    for (const t of times) {
+      const endMins = toM(t);
+      if (endMins <= startMins) continue;
+      if (busyAbs.some(b => absStart < b.e && endMins > b.s)) break;
+      return true;
+    }
+    return false;
+  }
+
+  // Untuk tarikh tamat hari berikutnya atau lebih, semak sekurang-kurangnya satu masa tamat pada hari tamat
+  for (const t of times) {
+    const absEnd = dayDiff * 1440 + toM(t);
+    if (absEnd <= absStart) continue;
+    if (!busyAbs.some(b => absStart < b.e && absEnd > b.s)) return true;
+  }
+  return false;
+}
+
+function getValidEndsFor(startMins) {
+  const dStart = $('#reqDate').value;
+  const dEnd = $('#endDate').value || dStart;
+  const sDate = parseIsoDate(dStart);
+  const eDate = parseIsoDate(dEnd);
+  if (!sDate || !eDate || eDate < sDate) return [];
+
+  const dayDiff = Math.round((eDate - sDate) / 86400000);
+  const absStart = startMins;
+  const busyAbs = getBusyAbsIntervals();
+  const valid = [];
+
+  if (dayDiff === 0) {
+    for (const t of times) {
+      const endMins = toM(t);
+      if (endMins <= startMins) continue;
+      if (busyAbs.some(b => absStart < b.e && endMins > b.s)) break;
+      valid.push(t);
+    }
+    return valid;
+  }
+
+  for (const t of times) {
+    const absEnd = dayDiff * 1440 + toM(t);
+    if (absEnd <= absStart) continue;
+    if (!busyAbs.some(b => absStart < b.e && absEnd > b.s)) valid.push(t);
+  }
+  return valid;
 }
 
 function validateSelection() {
+  const dStart = $('#reqDate').value;
+  const dEnd = $('#endDate').value || dStart;
   const sVal = $('#startSel').value;
   const eVal = $('#endSel').value;
   const st = $('#slotStatus');
+
+  if (parseIsoDate(dEnd) < parseIsoDate(dStart)) {
+    st.textContent = '❌ Tarikh tamat tidak boleh sebelum tarikh mula.';
+    st.style.color = 'var(--err)';
+    return false;
+  }
+
   if (!sVal || !eVal) {
     st.textContent = 'Tiada slot kosong pada tarikh ini. Cuba tarikh lain.';
     st.style.color = 'var(--err)';
     return false;
   }
+
   const sMin = toM(sVal);
   const eMin = toM(eVal);
   if (!free(sMin, eMin)) {
-    st.textContent = `❌ ${fmtMins12(sMin)} – ${fmtMins12(eMin)} bertindih dengan slot penuh. Sila pilih masa lain.`;
+    st.textContent = `❌ ${fmtMins12(sMin)} – ${fmtMins12(eMin)} tidak tersedia. Sila pilih masa lain.`;
     st.style.color = 'var(--err)';
     return false;
   }
-  st.textContent = `✅ Slot kosong: ${fmtMins12(sMin)} – ${fmtMins12(eMin)}`;
+
+  const sameDay = dStart === dEnd;
+  st.textContent = sameDay
+    ? `✅ Slot kosong: ${fmtMins12(sMin)} – ${fmtMins12(eMin)}`
+    : `✅ Slot kosong: ${dStart} ${fmtMins12(sMin)} – ${dEnd} ${fmtMins12(eMin)}`;
   st.style.color = 'var(--ok)';
   return true;
 }
@@ -223,7 +365,7 @@ function validateSelection() {
 function refreshTimes() {
   const ss = $('#startSel');
   const prevStart = ss.value;
-  const validStarts = times.filter(t => canStartAt(toM(t)));
+  const validStarts = startTimes.filter(t => canStartAt(toM(t)));
 
   ss.innerHTML = validStarts.length
     ? validStarts.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
@@ -249,13 +391,7 @@ function refreshEnds() {
   }
 
   const sMin = toM(sVal);
-  const validEnds = [];
-  for (const t of times) {
-    const eMin = toM(t);
-    if (eMin <= sMin) continue;
-    if (!free(sMin, eMin)) break;
-    validEnds.push(t);
-  }
+  const validEnds = getValidEndsFor(sMin);
 
   es.innerHTML = validEnds.length
     ? validEnds.map(t => `<option value="${t}">${fmt12(t)}</option>`).join('')
@@ -272,10 +408,11 @@ function refreshEnds() {
   validateSelection();
 }
 
-async function loadBusy(d) {
+async function loadBusyForDates(dStart, dEnd) {
   const reqNum = ++busyReqId;
-  busy = [];
-  if (!d) {
+  busyByDate = {};
+  const dates = enumerateDates(dStart, dEnd || dStart);
+  if (!dates.length) {
     refreshTimes();
     return;
   }
@@ -283,28 +420,30 @@ async function loadBusy(d) {
   $('#slotStatus').style.color = '';
 
   try {
-    const url = `${SB_URL}/rest/v1/public_busy_slots?select=*&req_date=eq.${encodeURIComponent(d)}`;
+    const inList = dates.map(d => `"${d}"`).join(',');
+    const url = `${SB_URL}/rest/v1/public_busy_slots?select=*&req_date=in.(${encodeURIComponent(inList)})`;
     const r = await fetch(url, { headers: H(), cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const rows = await r.json();
     if (reqNum !== busyReqId) return;
 
-    console.log('[busy-check]', d, rows);
+    const map = {};
+    dates.forEach(d => { map[d] = []; });
 
-    busy = (Array.isArray(rows) ? rows : [])
-      .filter(x => {
-        const rowDate = String(x.req_date || x.date || '').slice(0, 10);
-        return !rowDate || rowDate === d;
-      })
-      .map(x => {
-        const rawStart = x.start_time ?? x.start ?? '';
-        const rawEnd = x.end_time ?? x.end ?? '';
-        const s = parseMins(rawStart);
-        const e = parseMins(rawEnd);
-        return { s, e };
-      })
-      .filter(x => !Number.isNaN(x.s) && !Number.isNaN(x.e) && x.e > x.s)
-      .sort((a, b) => a.s - b.s);
+    (Array.isArray(rows) ? rows : []).forEach(x => {
+      const rowDate = String(x.req_date || x.date || '').slice(0, 10);
+      if (!rowDate || !map[rowDate]) return;
+      const s = parseMins(x.start_time ?? x.start ?? '');
+      const e = parseMins(x.end_time ?? x.end ?? '');
+      if (!Number.isNaN(s) && !Number.isNaN(e) && e > s) {
+        map[rowDate].push({ s, e });
+      }
+    });
+
+    dates.forEach(d => {
+      map[d].sort((a, b) => a.s - b.s);
+    });
+    busyByDate = map;
   } catch (e) {
     console.error('[busy-check error]', e);
   }
@@ -346,8 +485,21 @@ $('#startSel').addEventListener('change', refreshEnds);
 $('#endSel').addEventListener('change', validateSelection);
 
 const rd = $('#reqDate');
+const ed = $('#endDate');
 rd.min = rd.value = localToday();
-rd.addEventListener('change', () => loadBusy(rd.value));
+ed.min = ed.value = rd.value;
+
+rd.addEventListener('change', () => {
+  if (!ed.value || ed.value < rd.value) {
+    ed.value = rd.value;
+  }
+  ed.min = rd.value;
+  loadBusyForDates(rd.value, ed.value);
+});
+
+ed.addEventListener('change', () => {
+  loadBusyForDates(rd.value, ed.value);
+});
 
 document.addEventListener('focusin', e => {
   if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) {
@@ -356,7 +508,7 @@ document.addEventListener('focusin', e => {
 });
 
 /* ---------- submit ---------- */
-const NEW_COLS = ['race', 'kids', 'outing', 'outing_details'];
+const NEW_COLS = ['race', 'kids', 'outing', 'outing_details', 'end_date'];
 async function insert(payload) {
   const r = await fetch(`${SB_URL}/rest/v1/booking_requests`, {
     method: 'POST',
@@ -375,11 +527,16 @@ $('#reqForm').addEventListener('submit', async e => {
   const fd = new FormData(f), kids = readKids();
   const digits = String(fd.get('phone') || '').replace(/\D/g, '');
   const startV = fd.get('start_time'), endV = fd.get('end_time');
+  const dStart = fd.get('req_date');
+  const dEnd = fd.get('end_date') || dStart;
   const fail = (t, el) => {
     msg.className = 'msg err'; msg.textContent = t;
     if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus && el.focus(); }
   };
 
+  if (parseIsoDate(dEnd) < parseIsoDate(dStart)) {
+    return fail('Tarikh tamat tidak boleh sebelum tarikh mula.', $('#endDate'));
+  }
   if (!startV || !endV || !free(toM(startV), toM(endV))) {
     return fail('Slot masa tidak tersedia. Sila pilih masa lain.', $('#startSel'));
   }
@@ -397,9 +554,10 @@ $('#reqForm').addEventListener('submit', async e => {
     parent_name: titleCase(fd.get('parent_name')),
     phone: String(fd.get('phone')).trim(),
     location: String(fd.get('location')).trim(),
-    req_date: fd.get('req_date'),
+    req_date: dStart,
+    end_date: dEnd,
     start_time: startV,
-    end_time: endV,
+    end_time: endV === '24:00' ? '23:59' : endV,
     children: kids.map(k => k.age ? `${k.name} (${k.age})` : k.name).join(', '),
     kids,
     race: fd.get('race'),
@@ -421,12 +579,14 @@ $('#reqForm').addEventListener('submit', async e => {
       NEW_COLS.forEach(c => delete p2[c]);
       p2.notes = [
         payload.notes,
+        dStart !== dEnd ? `End Date: ${dEnd}` : '',
         `Race: ${payload.race}`,
         payload.outing === 'Yes' ? `Outing/Event: ${payload.outing_details || 'Yes'}` : ''
       ].filter(Boolean).join(' | ');
       await insert(p2);
     }
-    $('#sum').innerHTML = `📅 ${payload.req_date}<br>⏰ ${fmt12(startV)} – ${fmt12(endV)}<br>👶 ${payload.children}<br>📍 ${payload.location.replace(/</g, '&lt;')}`;
+    const dateLine = dStart === dEnd ? `📅 ${dStart}` : `📅 ${dStart} → ${dEnd}`;
+    $('#sum').innerHTML = `${dateLine}<br>⏰ ${fmt12(startV)} – ${fmt12(endV)}<br>👶 ${payload.children}<br>📍 ${payload.location.replace(/</g, '&lt;')}`;
     f.style.display = 'none'; $('#bar').style.display = 'none'; $('#done').style.display = 'block';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
@@ -437,14 +597,15 @@ $('#reqForm').addEventListener('submit', async e => {
 
 $('#again').onclick = () => {
   const d = rd.value, f = $('#reqForm');
-  f.reset(); $('#kids').innerHTML = ''; addKid(); rd.value = d;
+  f.reset(); $('#kids').innerHTML = ''; addKid();
+  rd.value = d; ed.value = d; ed.min = d;
   $('#outWrap').classList.remove('show'); $('#adultWrap').classList.add('show');
   f.style.display = ''; $('#bar').style.display = ''; $('#done').style.display = 'none';
-  loadBusy(d); window.scrollTo({ top: 0, behavior: 'smooth' });
+  loadBusyForDates(rd.value, ed.value); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
 addKid();
-loadBusy(rd.value);
+loadBusyForDates(rd.value, ed.value);
 </script>
 </body>
 </html>
