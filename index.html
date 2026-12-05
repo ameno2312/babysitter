@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Hana's Babysitter Planner</title>
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#fff7fa">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -19,6 +19,8 @@
   #login { display: none; min-height: 100vh; align-items: center; justify-content: center; padding: 20px; }
   body.locked #login { display: flex; } #login form { width: 100%; max-width: 380px; padding: 22px; }
   #syncpill { position: fixed; left: max(10px, calc(50% - 230px)); bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 25; border: 0; border-radius: 99px; padding: 7px 12px; font-size: 12px; font-weight: 600; background: #fff; color: var(--ink); box-shadow: 0 3px 12px #a98be840; }
+  #updbar { position: fixed; top: env(safe-area-inset-top); left: 0; right: 0; z-index: 90; display: none; justify-content: center; gap: 10px; align-items: center; padding: 8px 12px; background: #3d3552; color: #fff; font-size: 14px; }
+  #updbar.show { display: flex; } #updbar button { border: 0; border-radius: 99px; padding: 6px 14px; font-weight: 600; background: #f4a6c6; color: #3d3552; }
 </style>
 </head>
 <body class="locked">
@@ -46,6 +48,7 @@
 </nav>
 
 <button id="syncpill" hidden></button>
+<div id="updbar"><span>🔄 Versi baru tersedia</span><button id="updBtn">Kemaskini</button></div>
 <div id="sheet" data-act="backdrop"><div class="panel"></div></div>
 <div id="inv"></div>
 <div id="toast"></div>
@@ -56,33 +59,29 @@
 <script src="store.js"></script>
 <script src="app.js"></script>
 <script>
-/* Boot: decide login vs app, wire sync status + live updates */
-(async () => {
-  const $ = s => document.querySelector(s), body = document.body, pill = $('#syncpill');
-  const keepScroll = fn => { const y = scrollY; fn(); scrollTo(0, y); };
-  const unlock = () => { body.classList.remove('locked'); render(); };
-
-  Store.on('status', (s, n) => {                                  // small pill only when something needs attention
-    pill.hidden = s === 'synced' || s === 'local';
-    pill.textContent = { syncing: '☁️ Syncing…', offline: `📴 Offline · ${n} waiting`, error: '⚠️ Sync problem – tap to retry' }[s] || '';
+/* Service worker registration + update handling (boot/login logic lives in app.js) */
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  const sheetOpen = () => document.querySelector('#sheet.show');
+  const reloadNow = () => { if (reloading) return; reloading = true; location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;                                  // first install: nothing to refresh
+    if (!sheetOpen()) return reloadNow();                        // never reload while a form is open
+    const bar = document.getElementById('updbar'); bar.classList.add('show');
+    document.getElementById('updBtn').onclick = reloadNow;
+    const iv = setInterval(() => { if (!sheetOpen()) { clearInterval(iv); reloadNow(); } }, 1500);
   });
-  pill.onclick = () => Store.sync.now().catch(() => {});
-  Store.on('change', () => {                                      // partner edited something -> refresh (not while a form is open)
-    if (!$('#sheet').classList.contains('show') && !$('#inv').classList.contains('show')) keepScroll(render);
+  window.addEventListener('load', async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      window.__swReg = reg;
+      const check = () => reg.update().catch(() => { });
+      check(); setInterval(check, 30 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    } catch (e) { console.warn('[sw]', e); }
   });
-  Store.on('signedout', () => { $('#sheet').classList.remove('show'); body.classList.add('locked'); });
-
-  $('#loginForm').addEventListener('submit', async e => {
-    e.preventDefault(); const f = e.target, err = $('#loginErr'), btn = $('#loginBtn');
-    err.hidden = true; btn.disabled = true; btn.textContent = 'Logging in…';
-    try { await Store.auth.login(f.email.value.trim(), f.password.value); f.password.value = ''; unlock(); }
-    catch (ex) { err.textContent = !navigator.onLine ? 'No internet connection.' : /invalid login/i.test(ex.message) ? 'Wrong email or password.' : ex.message; err.hidden = false; }
-    btn.disabled = false; btn.textContent = 'Log in';
-  });
-
-  const mode = await Store.auth.init();                           // local | in | offline | out
-  if (mode !== 'out') unlock();
-})();
+}
 </script>
 </body>
 </html>

@@ -7,8 +7,8 @@
 - Sensitive client fields are encrypted as ENC:v1:<iv>:<ciphertext> before upload,
   and decrypted on client using a key derived from a shared secret passphrase
   (never sent to Supabase).
-- Client locations (clients.locations) and booking locations (bookings.location_label /
-  location_address) are encrypted the same way.
+- Encrypted: parent, phone, address, emergency, children, alert, routine, race,
+  clients.locations (incl. distance/toll), clients.kids, bookings.location_label/location_address.
    =========================================================================== */
 
 /* >>> 1. PASTE YOUR PROJECT VALUES (Supabase > Project Settings > API) <<<
@@ -23,8 +23,8 @@ const Store = (() => {
   const EKEY = 'babysitter_pwa_client_key_v1';
   const SALT_KEY = 'babysitter_pwa_enc_salt_v1';
   const DEFAULT_SALT_B64 = 'YmFieXNpdHRlci1wd2EtZW5jLXNhbHQtdjE=';
-  const DEFAULT_SETTINGS = { name: "Hana's Babysitting", phone: '', bank: '', acc: '', accName: '', duitnow: '', rate: 20 };
-  const CLIENT_SECRET_FIELDS = ['parent', 'phone', 'address', 'emergency', 'children', 'alert', 'routine'];
+  const DEFAULT_SETTINGS = { name: "Hana's Babysitting", phone: '', bank: '', acc: '', accName: '', rate: 20 };
+  const CLIENT_SECRET_FIELDS = ['parent', 'phone', 'address', 'emergency', 'children', 'alert', 'routine', 'race'];
   const BOOKING_SECRET_FIELDS = ['location_label', 'location_address'];
   const ENC_PREFIX = 'ENC:v1:';
 
@@ -54,23 +54,9 @@ const Store = (() => {
   }
 
   async function deriveKeyFromPassphrase(passphrase) {
-    const baseKey = await crypto.subtle.importKey(
-      'raw',
-      enc.encode(passphrase),
-      { name: 'PBKDF2' },
-      false,
-      ['deriveBits']
-    );
+    const baseKey = await crypto.subtle.importKey('raw', enc.encode(passphrase), { name: 'PBKDF2' }, false, ['deriveBits']);
     const derivedBits = await crypto.subtle.deriveBits(
-      {
-        name: 'PBKDF2',
-        salt: getSaltBytes(),
-        iterations: 150000,
-        hash: 'SHA-256'
-      },
-      baseKey,
-      256
-    );
+      { name: 'PBKDF2', salt: getSaltBytes(), iterations: 150000, hash: 'SHA-256' }, baseKey, 256);
     const rawBytes = new Uint8Array(derivedBits);
     localStorage.setItem(EKEY, toB64(rawBytes));
     return importRawAesKey(rawBytes);
@@ -83,35 +69,24 @@ const Store = (() => {
       const input = globalThis.prompt(message);
       if (!input || !String(input).trim()) return null;
       return String(input).trim();
-    })().finally(() => {
-      passphrasePromptPromise = null;
-    });
+    })().finally(() => { passphrasePromptPromise = null; });
     return passphrasePromptPromise;
   }
 
   async function getKey(allowPrompt = true) {
     if (!globalThis.crypto || !crypto.subtle) return null;
     if (aesKeyPromise) return aesKeyPromise;
-
     aesKeyPromise = (async () => {
       const rawB64 = localStorage.getItem(EKEY);
       if (rawB64) {
-        try {
-          return await importRawAesKey(fromB64(rawB64));
-        } catch (_) {
-          localStorage.removeItem(EKEY);
-        }
+        try { return await importRawAesKey(fromB64(rawB64)); }
+        catch (_) { localStorage.removeItem(EKEY); }
       }
       if (!allowPrompt) return null;
-      const pass = await promptForPassphrase(
-        'Masukkan Encryption Passphrase yang sama untuk semua device (disimpan di device ini sahaja, tidak dihantar ke server):'
-      );
+      const pass = await promptForPassphrase('Masukkan Encryption Passphrase yang sama untuk semua device (disimpan di device ini sahaja, tidak dihantar ke server):');
       if (!pass) return null;
       return deriveKeyFromPassphrase(pass);
-    })().catch(() => null).finally(() => {
-      aesKeyPromise = null;
-    });
-
+    })().catch(() => null).finally(() => { aesKeyPromise = null; });
     return aesKeyPromise;
   }
 
@@ -122,18 +97,12 @@ const Store = (() => {
     aesKeyPromise = null;
     const key = await deriveKeyFromPassphrase(clean);
     await decryptAllLocalClients(false);
-    if (CLOUD && session) {
-      await pushAll();
-      await pull();
-    }
+    if (CLOUD && session) { await pushAll(); await pull(); }
     emit('change');
     return key;
   }
 
-  function clearStoredKey() {
-    aesKeyPromise = null;
-    localStorage.removeItem(EKEY);
-  }
+  function clearStoredKey() { aesKeyPromise = null; localStorage.removeItem(EKEY); }
 
   async function encryptField(val, allowPrompt = true) {
     const str = String(val ?? '');
@@ -153,69 +122,47 @@ const Store = (() => {
     const key = keyOverride || await getKey(false);
     if (!key) return str;
     try {
-      const plainBuf = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: fromB64(parts[0]) },
-        key,
-        fromB64(parts[1])
-      );
+      const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(parts[0]) }, key, fromB64(parts[1]));
       return dec.decode(plainBuf);
-    } catch (_) {
-      return str;
-    }
+    } catch (_) { return str; }
   }
 
-  /* ---- client locations: array of {id,label,address} is encrypted as ONE string ---- */
-  async function encryptLocations(arr) {
+  /* ---- JSON arrays (locations, kids): the whole array is encrypted as ONE string ---- */
+  async function encArray(arr, lockedRaw) {
+    if (!(Array.isArray(arr) && arr.length)) return lockedRaw || [];   // lockedRaw = ciphertext we could not decrypt yet; send back untouched
     const s = JSON.stringify(arr);
     const e = await encryptField(s, true);
-    return e === s ? arr : e;                       // no key available -> keep plain array (same behaviour as other fields)
+    return e === s ? arr : e;                                           // no key available -> keep plain array (same as other fields)
+  }
+  async function decArray(row, field, lockedField, key) {
+    const src = (Array.isArray(row[field]) && row[field].length) ? row[field] : (row[lockedField] || row[field]);
+    let arr = [], locked = '';
+    if (Array.isArray(src)) arr = src;
+    else if (typeof src === 'string' && src) {
+      const plain = await decryptField(src, key);
+      if (plain.startsWith(ENC_PREFIX)) locked = src;                   // still locked (no key / wrong key)
+      else { try { const j = JSON.parse(plain); if (Array.isArray(j)) arr = j; } catch (_) { } }
+    }
+    return [arr, locked];
   }
 
-  async function encryptClientRow(clientObj) {
-    const row = {
-      id: clientObj.id,
-      parent: clientObj.parent || '',
-      phone: clientObj.phone || '',
-      address: clientObj.address || '',
-      emergency: clientObj.emergency || '',
-      children: clientObj.children || '',
-      alert: clientObj.alert || '',
-      routine: clientObj.routine || ''
-    };
-    for (const f of CLIENT_SECRET_FIELDS) {
-      row[f] = await encryptField(row[f], true);
-    }
-    row.locations = (Array.isArray(clientObj.locations) && clientObj.locations.length)
-      ? await encryptLocations(clientObj.locations)
-      : (clientObj.locEnc || []);                   // locEnc = locations we could not decrypt yet; send back untouched
+  async function encryptClientRow(c) {
+    const row = { id: c.id };
+    for (const f of CLIENT_SECRET_FIELDS) row[f] = await encryptField(c[f] || '', true);
+    row.locations = await encArray(c.locations, c.locEnc);
+    row.kids = await encArray(c.kids, c.kidsEnc);
     return row;
   }
 
-  async function decryptClientRow(row, keyOverride = null) {
-    const obj = {
-      id: row.id,
-      parent: row.parent || '',
-      phone: row.phone || '',
-      address: row.address || '',
-      emergency: row.emergency || '',
-      children: row.children || '',
-      alert: row.alert || '',
-      routine: row.routine || ''
-    };
-    for (const f of CLIENT_SECRET_FIELDS) {
-      obj[f] = await decryptField(obj[f], keyOverride);
-    }
-    const src = (Array.isArray(row.locations) && row.locations.length) ? row.locations : (row.locEnc || row.locations);
-    let locs = [], locEnc = '';
-    if (Array.isArray(src)) locs = src;
-    else if (typeof src === 'string' && src) {
-      const plain = await decryptField(src, keyOverride);
-      if (plain.startsWith(ENC_PREFIX)) locEnc = src;                 // still locked (no key / wrong key)
-      else { try { const j = JSON.parse(plain); if (Array.isArray(j)) locs = j; } catch (_) { } }
-    }
-    obj.locations = locs;
-    if (locEnc) obj.locEnc = locEnc;
-    return obj;
+  async function decryptClientRow(r, key = null) {
+    const o = { id: r.id };
+    for (const f of CLIENT_SECRET_FIELDS) o[f] = await decryptField(r[f] || '', key);
+    const [locs, locLocked] = await decArray(r, 'locations', 'locEnc', key);
+    const [kids, kidLocked] = await decArray(r, 'kids', 'kidsEnc', key);
+    o.locations = locs; o.kids = kids;
+    if (locLocked) o.locEnc = locLocked;
+    if (kidLocked) o.kidsEnc = kidLocked;
+    return o;
   }
 
   /* ---- booking location fields (label + address) ---- */
@@ -223,31 +170,28 @@ const Store = (() => {
     for (const f of BOOKING_SECRET_FIELDS) row[f] = await encryptField(row[f] || '', true);
     return row;
   }
-
-  async function decryptBookingRow(r, keyOverride = null) {
+  async function decryptBookingRow(r, key = null) {
     const o = { ...r };
-    for (const f of BOOKING_SECRET_FIELDS) if (o[f] != null) o[f] = await decryptField(o[f], keyOverride);
+    for (const f of BOOKING_SECRET_FIELDS) if (o[f] != null) o[f] = await decryptField(o[f], key);
     return o;
   }
 
   async function decryptAllLocalClients(allowPrompt = false) {
     if (!db || !Array.isArray(db.clients)) return false;
     const isEnc = v => String(v || '').startsWith(ENC_PREFIX);
-    const hasAnyEnc = db.clients.some(c => CLIENT_SECRET_FIELDS.some(f => isEnc(c[f])) || c.locEnc)
+    const hasAnyEnc = db.clients.some(c => CLIENT_SECRET_FIELDS.some(f => isEnc(c[f])) || c.locEnc || c.kidsEnc)
       || (Array.isArray(db.bookings) && db.bookings.some(b => isEnc(b.locLabel) || isEnc(b.locAddress)));
     if (!hasAnyEnc) return false;
 
     let key = await getKey(false);
-    if (!key && allowPrompt) {
-      key = await getKey(true);
-    }
+    if (!key && allowPrompt) key = await getKey(true);
     if (!key) return false;
 
     let changed = false;
     const nextClients = await Promise.all(db.clients.map(async c => {
-      const decRow = await decryptClientRow(c, key);
-      if (JSON.stringify(decRow) !== JSON.stringify(c)) changed = true;
-      return decRow;
+      const d = await decryptClientRow(c, key);
+      if (JSON.stringify(d) !== JSON.stringify(c)) changed = true;
+      return d;
     }));
     const nextBookings = await Promise.all((db.bookings || []).map(async b => {
       if (!isEnc(b.locLabel) && !isEnc(b.locAddress)) return b;
@@ -255,12 +199,7 @@ const Store = (() => {
       return { ...b, locLabel: await decryptField(b.locLabel, key), locAddress: await decryptField(b.locAddress, key) };
     }));
 
-    if (changed) {
-      db.clients = nextClients;
-      db.bookings = nextBookings;
-      persist();
-      emit('change');
-    }
+    if (changed) { db.clients = nextClients; db.bookings = nextBookings; persist(); emit('change'); }
     return changed;
   }
 
@@ -277,7 +216,7 @@ const Store = (() => {
   const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const mins = t => { const [h, m] = String(t || '0:0').split(':'); return (+h || 0) * 60 + (+m || 0); };
 
-  /* ---- Pricing maths (unchanged) ---- */
+  /* ---- Pricing maths ---- */
   const calc = b => {
     let m = mins(b.end) - mins(b.start); if (m <= 0) m += 1440;
     const hours = m / 60;
@@ -294,20 +233,21 @@ const Store = (() => {
   const sample = () => {
     const inv = (off, n) => `INV-${today(off).slice(0, 7).replace('-', '')}-${n}`;
     return {
-      settings: { name: 'Kak Nurul Babysitting', phone: '019-888 1234', bank: 'Maybank', acc: '5123 4567 8901', accName: 'Nurul Aina binti Ahmad', duitnow: '019-888 1234', rate: 20 },
+      settings: { name: 'Kak Nurul Babysitting', phone: '019-888 1234', bank: 'Maybank', acc: '5123 4567 8901', accName: 'Nurul Aina binti Ahmad', rate: 20 },
       clients: [
-        { id: 'c1', parent: 'Puan Aisyah Rahman', phone: '011-2233 4455', address: 'No. 12, Jalan SS 2/72, SS 2, 47300 Petaling Jaya, Selangor',
-          locations: [{ id: 'l1', label: 'Rumah', address: 'No. 12, Jalan SS 2/72, SS 2, 47300 Petaling Jaya, Selangor' }, { id: 'l2', label: 'Rumah nenek (Kajang)', address: 'No. 3, Jalan Bukit 2, 43000 Kajang, Selangor' }],
-          emergency: 'En. Hakim (suami) 013-998 1122', children: 'Aiman (5), Aisha (2)', alert: 'Aisha: alergi kacang & telur. EpiPen dalam beg biru.', routine: 'Aisha tidur 1–3 pm. Aiman suka Lego; tiada screen time sebelum makan.' },
-        { id: 'c2', parent: 'Mrs Tan Mei Ling', phone: '016-778 2200', address: 'Unit 15-3, Residensi Sentral, Jalan Stesen Sentral 5, 50470 Kuala Lumpur', emergency: 'Mr Tan Kok Wei 012-887 3344', children: 'Chloe (3)', alert: '', routine: 'Susu 7.30 pm, then bedtime story. Guard will call upstairs.' },
-        { id: 'c3', parent: 'Puan Kavitha Subramaniam', phone: '017-665 4433', address: 'No. 5, Jalan Anggerik Vanilla 31/99, Kota Kemuning, 40460 Shah Alam, Selangor', emergency: 'En. Subra 019-554 8899', children: 'Arjun (7), Priya (4)', alert: 'Arjun: asma – inhaler dalam beg sekolah.', routine: 'Homework dulu sebelum TV. Dinner 7 pm.' },
+        { id: 'c1', parent: 'Puan Aisyah Rahman', phone: '011-2233 4455', race: 'Malay', address: 'No. 12, Jalan SS 2/72, SS 2, 47300 Petaling Jaya, Selangor',
+          locations: [{ id: 'l1', label: 'Rumah SS 2', address: 'No. 12, Jalan SS 2/72, SS 2, 47300 Petaling Jaya, Selangor' }, { id: 'l2', label: 'Rumah nenek (Kajang)', address: 'No. 3, Jalan Bukit 2, 43000 Kajang, Selangor' }],
+          kids: [{ name: 'Aiman', age: '5 yrs' }, { name: 'Aisha', age: '2 yrs' }],
+          emergency: 'En. Hakim (suami) 013-998 1122', children: 'Aiman (5 yrs), Aisha (2 yrs)', alert: 'Aisha: alergi kacang & telur. EpiPen dalam beg biru.', routine: 'Aisha tidur 1–3 pm. Aiman suka Lego; tiada screen time sebelum makan.' },
+        { id: 'c2', parent: 'Mrs Tan Mei Ling', phone: '016-778 2200', race: 'Chinese', address: 'Unit 15-3, Residensi Sentral, Jalan Stesen Sentral 5, 50470 Kuala Lumpur', emergency: 'Mr Tan Kok Wei 012-887 3344', children: 'Chloe (3 yrs)', alert: '', routine: 'Susu 7.30 pm, then bedtime story. Guard will call upstairs.' },
+        { id: 'c3', parent: 'Puan Kavitha Subramaniam', phone: '017-665 4433', race: 'Indian', address: 'No. 5, Jalan Anggerik Vanilla 31/99, Kota Kemuning, 40460 Shah Alam, Selangor', emergency: 'En. Subra 019-554 8899', children: 'Arjun (7 yrs), Priya (4 yrs)', alert: 'Arjun: asma – inhaler dalam beg sekolah.', routine: 'Homework dulu sebelum TV. Dinner 7 pm.' },
       ],
       bookings: [
         { id: 'b1', clientId: 'c1', date: today(-20), start: '09:00', end: '14:00', rateType: 'hour', rate: 15, transport: 5, overtime: 0, holiday: 0, deposit: 30, fullyPaid: true, status: 'completed', invoiceNo: inv(-20, '001'), invDate: today(-20), notes: 'Aisha tidur awal.' },
         { id: 'b6', clientId: 'c3', date: today(-7), start: '14:00', end: '18:00', rateType: 'hour', rate: 16, transport: 6, overtime: 0, holiday: 0, deposit: 0, fullyPaid: true, status: 'completed', invoiceNo: inv(-7, '002'), invDate: today(-7), notes: '' },
         { id: 'b2', clientId: 'c2', date: today(-3), start: '18:00', end: '23:00', rateType: 'hour', rate: 18, transport: 8, overtime: 20, holiday: 0, deposit: 30, fullyPaid: false, status: 'completed', invoiceNo: inv(-3, '003'), invDate: today(-3), notes: 'Parents balik lewat 1 jam.' },
         { id: 'b5', clientId: 'c2', date: today(-10), start: '10:00', end: '14:00', rateType: 'hour', rate: 18, transport: 0, overtime: 0, holiday: 0, deposit: 0, status: 'cancelled', notes: 'Chloe demam.' },
-        { id: 'b3', clientId: 'c1', date: today(1), start: '08:30', end: '17:30', rateType: 'session', rate: 120, transport: 8, overtime: 0, holiday: 0, deposit: 50, status: 'confirmed', notes: 'Bawa snek sendiri.' },
+        { id: 'b3', clientId: 'c1', date: today(1), start: '08:30', end: '17:30', rateType: 'session', rate: 120, transport: 8, overtime: 0, holiday: 0, deposit: 50, status: 'confirmed', outing: 'Sunway Lagoon (birthday party)', notes: 'Bawa snek sendiri.' },
         { id: 'b4', clientId: 'c3', date: today(5), start: '19:00', end: '22:00', rateType: 'hour', rate: 16, transport: 6, overtime: 0, holiday: 0, deposit: 0, status: 'inquiry', notes: 'Tunggu parents confirm.' },
       ],
     };
@@ -323,16 +263,13 @@ const Store = (() => {
   const saveQ = () => localStorage.setItem(QKEY, JSON.stringify(queue));
   let mut = 0;                                                   // counts local edits (to avoid pull overwriting them)
 
-  // Decrypt any already-cached encrypted client fields on boot (without blocking popup on initial load)
-  (async () => {
-    await decryptAllLocalClients(false);
-  })();
+  (async () => { await decryptAllLocalClients(false); })();       // decrypt cached ciphertext on boot (no popup)
 
   /* ---- row mapping: app objects <-> Supabase rows (invoice lives in `invoices`) ---- */
   const M = {
-    c: c => ({ id: c.id, parent: c.parent || '', phone: c.phone || '', address: c.address || '', emergency: c.emergency || '', children: c.children || '', alert: c.alert || '', routine: c.routine || '', locations: c.locations || [], locEnc: c.locEnc || '' }),
-    fromC: r => ({ id: r.id, parent: r.parent || '', phone: r.phone || '', address: r.address || '', emergency: r.emergency || '', children: r.children || '', alert: r.alert || '', routine: r.routine || '', locations: r.locations ?? [] }),
-    b: b => ({ id: b.id, clientId: b.clientId, date: b.date, start: b.start, end: b.end, rateType: b.rateType || 'hour', rate: +b.rate || 0, transport: +b.transport || 0, overtime: +b.overtime || 0, holiday: +b.holiday || 0, deposit: +b.deposit || 0, status: b.status, notes: b.notes || '', location_id: b.locId || '', location_label: b.locLabel || '', location_address: b.locAddress || '' }),
+    c: c => { const o = { id: c.id, locations: c.locations || [], locEnc: c.locEnc || '', kids: c.kids || [], kidsEnc: c.kidsEnc || '' }; CLIENT_SECRET_FIELDS.forEach(f => o[f] = c[f] || ''); return o; },
+    fromC: r => { const o = { id: r.id, locations: r.locations ?? [], kids: r.kids ?? [] }; CLIENT_SECRET_FIELDS.forEach(f => o[f] = r[f] || ''); return o; },
+    b: b => ({ id: b.id, clientId: b.clientId, date: b.date, start: b.start, end: b.end, rateType: b.rateType || 'hour', rate: +b.rate || 0, transport: +b.transport || 0, overtime: +b.overtime || 0, holiday: +b.holiday || 0, deposit: +b.deposit || 0, status: b.status, notes: b.notes || '', outing: b.outing || '', location_id: b.locId || '', location_label: b.locLabel || '', location_address: b.locAddress || '' }),
     i: b => ({ booking_id: b.id, invoice_no: b.invoiceNo, invoice_date: b.invDate || b.date, fully_paid: !!b.fullyPaid }),
     fromB: (r, iv) => ({
       id: r.id,
@@ -348,6 +285,7 @@ const Store = (() => {
       deposit: +(r.deposit ?? 0),
       status: r.status || 'confirmed',
       notes: r.notes || '',
+      outing: r.outing || '',
       locId: r.location_id || '',
       locLabel: r.location_label || '',
       locAddress: r.location_address || '',
@@ -374,10 +312,7 @@ const Store = (() => {
     if (q.t === 'settings') return chk(await sb.from('settings').upsert({ id: 'main', data: db.settings }));
     if (q.t === 'clients') {
       const c = db.clients.find(x => x.id === q.id);
-      if (c) {
-        const encRow = await encryptClientRow(M.c(c));
-        chk(await sb.from('clients').upsert(encRow));
-      }
+      if (c) chk(await sb.from('clients').upsert(await encryptClientRow(M.c(c))));
       return;
     }
     const b = db.bookings.find(x => x.id === q.id); if (!b) return;
@@ -400,14 +335,8 @@ const Store = (() => {
   async function pushAll() {
     chk(await sb.from('settings').upsert({ id: 'main', data: db.settings }));
     const cIds = db.clients.map(c => c.id), bIds = db.bookings.map(b => b.id), ivs = db.bookings.filter(b => b.invoiceNo), iIds = ivs.map(b => b.id);
-    if (cIds.length) {
-      const encClients = await Promise.all(db.clients.map(c => encryptClientRow(M.c(c))));
-      chk(await sb.from('clients').upsert(encClients));
-    }
-    if (bIds.length) {
-      const encBookings = await Promise.all(db.bookings.map(b => encryptBookingRow(M.b(b))));
-      chk(await sb.from('bookings').upsert(encBookings));
-    }
+    if (cIds.length) chk(await sb.from('clients').upsert(await Promise.all(db.clients.map(c => encryptClientRow(M.c(c))))));
+    if (bIds.length) chk(await sb.from('bookings').upsert(await Promise.all(db.bookings.map(b => encryptBookingRow(M.b(b))))));
     if (iIds.length) chk(await sb.from('invoices').upsert(ivs.map(M.i), { onConflict: 'booking_id' }));
     for (const [t, col, keep] of [['invoices', 'booking_id', iIds], ['bookings', 'id', bIds], ['clients', 'id', cIds]]) {
       const { data } = chk(await sb.from(t).select(col));
@@ -426,12 +355,10 @@ const Store = (() => {
     const isEnc = v => String(v || '').startsWith(ENC_PREFIX);
     const rawClients = (c.data || []).map(r => M.fromC(r));
     const rawBookings = b.data || [];
-    const hasEnc = rawClients.some(cl => CLIENT_SECRET_FIELDS.some(f => isEnc(cl[f])) || (typeof cl.locations === 'string' && isEnc(cl.locations)))
+    const hasEnc = rawClients.some(cl => CLIENT_SECRET_FIELDS.some(f => isEnc(cl[f])) || isEnc(cl.locations) || isEnc(cl.kids))
       || rawBookings.some(r => BOOKING_SECRET_FIELDS.some(f => isEnc(r[f])));
     let key = await getKey(false);
-    if (hasEnc && !key) {
-      key = await getKey(true);
-    }
+    if (hasEnc && !key) key = await getKey(true);
     const decClients = await Promise.all(rawClients.map(cl => decryptClientRow(cl, key)));
     const decBookings = await Promise.all(rawBookings.map(r => decryptBookingRow(r, key)));
 
@@ -498,69 +425,42 @@ const Store = (() => {
     },
   };
 
-  /* ------------------------------ REQUESTS ------------------------------ */
+  /* ------------------------------ REQUESTS ------------------------------
+     Public booking form -> table booking_requests. Needs the RLS policies from supabase-migration-v2.sql.
+     remove()/markConverted() VERIFY that a row was really changed, so a blocked update can no longer
+     "succeed" silently and make the request reappear. */
   async function getReqToken() {
     try {
+      if (sb && sb.auth) { const { data } = await sb.auth.getSession(); if (data && data.session && data.session.access_token) return data.session.access_token; }
       if (session && session.access_token) return session.access_token;
-      if (sb && sb.auth) {
-        const { data } = await sb.auth.getSession();
-        if (data && data.session && data.session.access_token) return data.session.access_token;
-      }
     } catch (_) { }
     return SUPABASE_ANON_KEY;
   }
-
+  async function reqCall(method, query, body) {
+    if (!CLOUD) return [];
+    const token = await getReqToken();
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/booking_requests${query}`, {
+      method, cache: 'no-store',
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(method !== 'GET' ? { Prefer: 'return=representation' } : {}) },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    if (!res.ok) { let t = ''; try { t = await res.text(); } catch (_) { } throw new Error(`HTTP ${res.status} ${t.slice(0, 140)}`); }
+    try { return await res.json(); } catch (_) { return []; }
+  }
   const requests = {
-    async listPending() {
-      if (!CLOUD) return [];
-      const token = await getReqToken();
-      const url = `${SUPABASE_URL}/rest/v1/booking_requests?status=eq.pending&order=created_at.desc`;
-      const res = await fetch(url, {
-        headers: {
-          'apikey': SUPABASE_ANON_KEY,
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      if (!res.ok) throw new Error('Failed to load requests');
-      return res.json();
+    listPending: () => reqCall('GET', '?status=eq.pending&order=created_at.desc'),
+    async markConverted(id, clientId, bookingId) {
+      if (!id) return;
+      const rows = await reqCall('PATCH', `?id=eq.${encodeURIComponent(id)}`, { status: 'converted', matched_client_id: clientId || null, converted_booking_id: bookingId || null });
+      if (!rows.length) throw new Error('Request tak dapat dikemas kini (semak RLS – jalankan supabase-migration-v2.sql)');
     },
-    async markConverted(requestId, clientId, bookingId) {
-      if (!CLOUD || !requestId) return;
-      const token = await getReqToken();
-      const url = `${SUPABASE_URL}/rest/v1/booking_requests?id=eq.${encodeURIComponent(requestId)}`;
-      const res = await fetch(url, {
-        method: 'PATCH',
-        headers: {
-          'apikey': SUPABASE_ANON_KEY,
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          'Prefer': 'return=minimal'
-        },
-        body: JSON.stringify({
-          status: 'converted',
-          matched_client_id: clientId || null,
-          converted_booking_id: bookingId || null
-        })
-      });
-      if (!res.ok) throw new Error('Failed to update request status');
-    },
-    async dismiss(requestId) {
-      if (!CLOUD || !requestId) return;
-      const token = await getReqToken();
-      const url = `${SUPABASE_URL}/rest/v1/booking_requests?id=eq.${encodeURIComponent(requestId)}`;
-      const res = await fetch(url, {
-        method: 'PATCH',
-        headers: {
-          'apikey': SUPABASE_ANON_KEY,
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          'Prefer': 'return=minimal'
-        },
-        body: JSON.stringify({ status: 'dismissed' })
-      });
-      if (!res.ok) throw new Error('Failed to dismiss request');
+    async remove(id) {
+      if (!id) return;
+      const rows = await reqCall('DELETE', `?id=eq.${encodeURIComponent(id)}`);
+      if (!rows.length) throw new Error('Request tak dapat dipadam (semak RLS – jalankan supabase-migration-v2.sql)');
     }
   };
+  requests.dismiss = requests.remove;                            // old name
 
   /* ------------------------- PUBLIC API (UI uses these) ------------------------- */
   const upsert = (list, o, p) => { if (!o.id) { o.id = uid(p); list.push(o); } else { const i = list.findIndex(x => x.id === o.id); i < 0 ? list.push(o) : (list[i] = o); } persist(); return o; };
