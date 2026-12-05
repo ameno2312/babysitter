@@ -64,11 +64,12 @@
       <p class="hint">Hanya masa yang masih kosong ditunjukkan.</p>
       <label class="f" for="reqDate">Tarikh *</label>
       <input type="date" id="reqDate" name="req_date" required>
-      <div class="slots" id="slotStatus">Sila pilih masa mula dan tamat:</div>
-      <div class="two">
-        <div><label class="f" for="startSel">Mula *</label><select id="startSel" name="start_time" required></select></div>
-        <div><label class="f" for="endSel">Tamat *</label><select id="endSel" name="end_time" required></select></div>
+      <p class="hint" style="margin-top:14px">Sila pilih masa mula dan tamat:</p>
+      <div class="two" style="margin-top:0">
+        <div><label class="f" for="startSel" style="margin-top:6px">Mula *</label><select id="startSel" name="start_time" required></select></div>
+        <div><label class="f" for="endSel" style="margin-top:6px">Tamat *</label><select id="endSel" name="end_time" required></select></div>
       </div>
+      <div class="slots" id="slotStatus"></div>
     </section>
 
     <section class="card">
@@ -214,8 +215,8 @@ function validateSelection() {
     st.style.color = 'var(--err)';
     return false;
   }
-  st.textContent = 'Sila pilih masa mula dan tamat:';
-  st.style.color = '';
+  st.textContent = `✅ Slot kosong: ${fmtMins12(sMin)} – ${fmtMins12(eMin)}`;
+  st.style.color = 'var(--ok)';
   return true;
 }
 
