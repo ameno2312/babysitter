@@ -458,12 +458,9 @@ async function fetchBusyFromView(dates) {
 }
 
 async function fetchBusyFromBookings(dStart, dEnd) {
-  const params = new URLSearchParams({
-    select: 'date,end_date,start,end,status,notes',
-    status: 'neq.cancelled',
-    date: `lte.${dEnd}`
-  });
-  const url = `${SB_URL}/rest/v1/bookings?${params.toString()}`;
+  const endQ = dEnd || dStart;
+  const orFilter = `and(date.lte.${endQ},end_date.gte.${dStart}),and(date.lte.${endQ},end_date.is.null,date.gte.${dStart})`;
+  const url = `${SB_URL}/rest/v1/bookings?select=date,end_date,start,end,status,notes&status=neq.cancelled&or=(${encodeURIComponent(orFilter)})`;
   const r = await fetch(url, { headers: H(), cache: 'no-store' });
   if (!r.ok) return [];
   const rows = await r.json();
@@ -471,7 +468,7 @@ async function fetchBusyFromBookings(dStart, dEnd) {
     const bd = String(b.date || '').slice(0, 10);
     if (!bd) return false;
     const be = extractEndDateFromRow(b, bd);
-    return bd <= dEnd && be >= dStart;
+    return bd <= endQ && be >= dStart;
   });
 }
 
