@@ -31,6 +31,8 @@
   input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 4px #a98be82e}
   .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two>*{min-width:0}
   .slots{margin-top:10px;font-size:13px;color:var(--mut)}
+  .repeat{width:100%;min-height:46px;margin-top:12px;border:1.5px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);font:inherit;font-size:14px;font-weight:600}
+  .repeat.on{background:#f3eefb;border-color:var(--pri);color:var(--pri2)}
   .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .seg input{position:absolute;opacity:0;pointer-events:none}
   .seg label{display:grid;place-items:center;min-height:52px;border:1.5px solid var(--line);border-radius:14px;font-weight:600;color:var(--mut);background:#fff;cursor:pointer;transition:.15s}
@@ -79,6 +81,8 @@
         <div><label class="f" for="reqDate" id="lblStartDate" style="margin-top:6px">Start date *</label><input type="date" id="reqDate" name="req_date" required></div>
         <div><label class="f" for="endDate" id="lblEndDate" style="margin-top:6px">End date *</label><input type="date" id="endDate" name="end_date" required></div>
       </div>
+      <button type="button" class="repeat" id="dailyRepeat" aria-pressed="false">Request same slot every day</button>
+      <p class="hint" id="dailyHint"></p>
       <p class="hint" id="timePrompt" style="margin-top:14px">Pick your start and end time:</p>
       <div class="two" style="margin-top:0">
         <div><label class="f" for="startSel" id="lblStartTime" style="margin-top:6px">Start *</label><select id="startSel" name="start_time" required></select></div>
@@ -164,6 +168,9 @@ const I18N = {
     hdSub: 'Check open slots & send your details. Ticer Hana will reach out on WhatsApp.',
     sec1Title: 'Date & time',
     sec1Hint: 'Only available times are shown.',
+    dailyOff: 'Request same slot every day',
+    dailyOn: 'Same slot every day requested ✓',
+    dailyHint: 'Example: Jan 1–3, 8am–5pm each day. This is a request, not a confirmed booking.',
     lblStartDate: 'Start date *',
     lblEndDate: 'End date *',
     timePrompt: 'Pick your start and end time:',
@@ -210,12 +217,16 @@ const I18N = {
     doneSub: 'Ticer Hana will check and message you on WhatsApp.',
     again: 'Send another request',
     checking: 'Checking availability…',
+    availabilityError: 'Could not verify availability. Please try again later or contact Ticer Hana on WhatsApp.',
+    dailyViewMissing: 'Daily-slot availability is being updated. Please contact Ticer Hana on WhatsApp for now.',
     noSlots: 'No open slots on this date. Try another date.',
     fullDay: 'Full',
     badDateRange: '❌ End date cannot be before start date.',
     badSlotMsg: (s, e) => `❌ ${s} – ${e} isn't available. Please pick another time.`,
     goodSlotSame: (s, e) => `✅ Slot open: ${s} – ${e}`,
     goodSlotRange: (sd, s, ed, e) => `✅ Slot open: ${sd} ${s} – ${ed} ${e}`,
+    goodDailySame: (s, e, days, hours) => `✅ Daily slot open: ${s} – ${e} · ${days} day${days === 1 ? '' : 's'} × ${hours} hrs/day`,
+    goodDailyRange: (sd, s, ed, e, days, hours) => `✅ Daily slot open: ${sd} – ${ed} · ${days} days × ${hours} hrs/day`,
     errDateRange: 'End date cannot be before start date.',
     errSlot: 'That time slot is not available. Please pick another time.',
     errName: 'Please enter your name.',
@@ -231,6 +242,9 @@ const I18N = {
     hdSub: 'Check slot yang masih kosong & isi detail kat bawah. Nanti Ticer Hana roger kat WhatsApp.',
     sec1Title: 'Tarikh & masa',
     sec1Hint: 'Masa yang free je yang keluar kat sini.',
+    dailyOff: 'Minta slot sama setiap hari',
+    dailyOn: 'Slot sama diminta setiap hari ✓',
+    dailyHint: 'Contoh: 1–3 Jan, 8 pagi–5 petang setiap hari. Ini request sahaja, belum confirm booking.',
     lblStartDate: 'Mula tarikh *',
     lblEndDate: 'Sampai tarikh *',
     timePrompt: 'Pilih nak mula pukul berapa sampai pukul berapa:',
@@ -277,12 +291,16 @@ const I18N = {
     doneSub: 'Ticer Hana akan tengok dulu lepas tu WhatsApp awak ya.',
     again: 'Hantar request lain',
     checking: 'Tengah check slot kosong…',
+    availabilityError: 'Tak dapat check slot sekarang. Cuba lagi nanti atau WhatsApp Ticer Hana.',
+    dailyViewMissing: 'Semakan slot harian sedang dikemas kini. Buat masa ini, WhatsApp Ticer Hana ya.',
     noSlots: 'Slot hari ni dah penuh. Cuba tarikh lain ya.',
     fullDay: 'Penuh',
     badDateRange: '❌ Tarikh sampai tak boleh awal dari tarikh mula.',
     badSlotMsg: (s, e) => `❌ ${s} – ${e} dah penuh. Cuba pilih masa lain ya.`,
     goodSlotSame: (s, e) => `✅ Slot masih kosong: ${s} – ${e}`,
     goodSlotRange: (sd, s, ed, e) => `✅ Slot masih kosong: ${sd} ${s} – ${ed} ${e}`,
+    goodDailySame: (s, e, days, hours) => `✅ Slot harian tersedia: ${s} – ${e} · ${days} hari × ${hours} jam/hari`,
+    goodDailyRange: (sd, s, ed, e, days, hours) => `✅ Slot harian tersedia: ${sd} – ${ed} · ${days} hari × ${hours} jam/hari`,
     errDateRange: 'Tarikh sampai tak boleh awal dari tarikh mula.',
     errSlot: 'Slot masa tu dah terisi. Cuba pilih masa lain ya.',
     errName: 'Tulis nama dulu ya.',
@@ -295,6 +313,7 @@ const I18N = {
 };
 
 let lang = 'en';
+let dailyRepeat = false;
 const tStr = () => I18N[lang] || I18N.en;
 
 /* ---------- helpers ---------- */
@@ -359,6 +378,13 @@ function enumerateDates(startIso, endIso) {
   return out;
 }
 
+const addDays = (iso, amount) => {
+  const d = parseIsoDate(iso);
+  if (!d) return iso;
+  d.setDate(d.getDate() + amount);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
 function extractEndDateFromRow(row, fallbackStart) {
   const sd = String(fallbackStart || '').slice(0, 10);
   const direct = String(row.end_date || row.endDate || '').slice(0, 10);
@@ -367,6 +393,8 @@ function extractEndDateFromRow(row, fallbackStart) {
   if (m && m[1] >= sd) return m[1];
   return sd;
 }
+
+const isDailyRepeatRow = row => row.daily_repeat === true || /Schedule: same time each day/i.test(String(row.notes || ''));
 
 /* ---------- time slots (every 30 min, 12:00 am - 11:30 pm start, up to 12:00 am end) ---------- */
 const times = [];
@@ -378,8 +406,10 @@ const startTimes = times.slice(0, -1);
 // busyByDate: { '2026-12-05': [{ s, e }], '2026-12-06': [{ s, e }] }
 let busyByDate = {};
 let busyReqId = 0;
+let availabilityReady = false;
+let availabilityFailure = 'availabilityError';
 
-function addBusyIntervalToMap(map, rowStart, rowEnd, startMins, endMins) {
+function addBusyIntervalToMap(map, rowStart, rowEnd, startMins, endMins, daily = false) {
   const sd = String(rowStart || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(sd)) return;
   const ed = extractEndDateFromRow({ end_date: rowEnd, date: sd }, sd);
@@ -387,6 +417,23 @@ function addBusyIntervalToMap(map, rowStart, rowEnd, startMins, endMins) {
 
   const spanDates = enumerateDates(sd, ed);
   if (!spanDates.length) return;
+
+  if (daily) {
+    spanDates.forEach(d => {
+      if (!map[d]) map[d] = [];
+      if (endMins > startMins) {
+        map[d].push({ s: startMins, e: endMins });
+      } else if (endMins < startMins) {
+        map[d].push({ s: startMins, e: 1440 });
+        const next = new Date(d + 'T00:00');
+        next.setDate(next.getDate() + 1);
+        const following = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+        if (!map[following]) map[following] = [];
+        if (endMins > 0) map[following].push({ s: 0, e: endMins });
+      }
+    });
+    return;
+  }
 
   if (spanDates.length === 1) {
     const d = spanDates[0];
@@ -399,8 +446,10 @@ function addBusyIntervalToMap(map, rowStart, rowEnd, startMins, endMins) {
     return;
   }
 
-  spanDates.forEach((d, idx) => {
+  spanDates.forEach(d => {
     if (!map[d]) map[d] = [];
+  });
+  spanDates.forEach((d, idx) => {
     if (idx === 0) {
       map[d].push({ s: startMins, e: 1440 });
     } else if (idx === spanDates.length - 1) {
@@ -422,17 +471,32 @@ function getSelectedAbsRange(sVal, eVal) {
 
   const dayDiff = Math.round((eDate - sDate) / 86400000);
   if (dayDiff < 0) return null;
-
   const absStart = sM;
   const absEnd = dayDiff * 1440 + eM;
   if (absEnd <= absStart) return null;
   return { absStart, absEnd };
 }
 
+function getSelectedDailyIntervals(sVal, eVal) {
+  const dStart = $('#reqDate').value;
+  const dEnd = $('#endDate').value || dStart;
+  const sM = typeof sVal === 'number' ? sVal : toM(sVal);
+  const eM = typeof eVal === 'number' ? eVal : toM(eVal);
+  const sDate = parseIsoDate(dStart);
+  const eDate = parseIsoDate(dEnd);
+  if (!sDate || !eDate || Number.isNaN(sM) || Number.isNaN(eM) || eDate < sDate || sM === eM) return null;
+  return enumerateDates(dStart, dEnd).map((_, idx) => {
+    const absStart = idx * 1440 + sM;
+    let absEnd = idx * 1440 + eM;
+    if (eM < sM) absEnd += 1440;
+    return { s: absStart, e: absEnd };
+  });
+}
+
 function getBusyAbsIntervals() {
   const dStart = $('#reqDate').value;
   const dEnd = $('#endDate').value || dStart;
-  const dates = enumerateDates(dStart, dEnd);
+  const dates = enumerateDates(dStart, dailyRepeat ? addDays(dEnd, 1) : dEnd);
   const sDate = parseIsoDate(dStart);
   if (!sDate || !dates.length) return [];
 
@@ -448,9 +512,15 @@ function getBusyAbsIntervals() {
 }
 
 const free = (s, e) => {
-  if (Number.isNaN(s) || Number.isNaN(e)) return false;
+  if (!availabilityReady || Number.isNaN(s) || Number.isNaN(e)) return false;
   const cut = minAllowedMinsForDate($('#reqDate').value);
   if (cut >= 0 && s < cut) return false;
+  if (dailyRepeat) {
+    const intervals = getSelectedDailyIntervals(s, e);
+    if (!intervals) return false;
+    const busy = getBusyAbsIntervals();
+    return intervals.every(slot => !busy.some(b => slot.s < b.e && slot.e > b.s));
+  }
   const abs = getSelectedAbsRange(
     `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`,
     e === 1440 ? '24:00' : `${String(Math.floor(e / 60)).padStart(2, '0')}:${String(e % 60).padStart(2, '0')}`
@@ -460,6 +530,7 @@ const free = (s, e) => {
 };
 
 function canStartAt(startMins) {
+  if (dailyRepeat) return times.some(t => toM(t) !== startMins && free(startMins, toM(t)));
   const cut = minAllowedMinsForDate($('#reqDate').value);
   if (cut >= 0 && startMins < cut) return false;
   const dStart = $('#reqDate').value;
@@ -467,11 +538,9 @@ function canStartAt(startMins) {
   const sDate = parseIsoDate(dStart);
   const eDate = parseIsoDate(dEnd);
   if (!sDate || !eDate || eDate < sDate) return false;
-
   const dayDiff = Math.round((eDate - sDate) / 86400000);
   const absStart = startMins;
   const busyAbs = getBusyAbsIntervals();
-
   if (dayDiff === 0) {
     for (const t of times) {
       const endMins = toM(t);
@@ -481,7 +550,6 @@ function canStartAt(startMins) {
     }
     return false;
   }
-
   for (const t of times) {
     const absEnd = dayDiff * 1440 + toM(t);
     if (absEnd <= absStart) continue;
@@ -491,17 +559,16 @@ function canStartAt(startMins) {
 }
 
 function getValidEndsFor(startMins) {
+  if (dailyRepeat) return times.filter(t => toM(t) !== startMins && free(startMins, toM(t)));
   const dStart = $('#reqDate').value;
   const dEnd = $('#endDate').value || dStart;
   const sDate = parseIsoDate(dStart);
   const eDate = parseIsoDate(dEnd);
   if (!sDate || !eDate || eDate < sDate) return [];
-
   const dayDiff = Math.round((eDate - sDate) / 86400000);
   const absStart = startMins;
   const busyAbs = getBusyAbsIntervals();
   const valid = [];
-
   if (dayDiff === 0) {
     for (const t of times) {
       const endMins = toM(t);
@@ -511,7 +578,6 @@ function getValidEndsFor(startMins) {
     }
     return valid;
   }
-
   for (const t of times) {
     const absEnd = dayDiff * 1440 + toM(t);
     if (absEnd <= absStart) continue;
@@ -534,6 +600,12 @@ function validateSelection() {
     return false;
   }
 
+  if (!availabilityReady) {
+    st.textContent = m[availabilityFailure];
+    st.style.color = 'var(--err)';
+    return false;
+  }
+
   if (!sVal || !eVal) {
     st.textContent = m.noSlots;
     st.style.color = 'var(--err)';
@@ -548,10 +620,19 @@ function validateSelection() {
     return false;
   }
 
-  const sameDay = dStart === dEnd;
-  st.textContent = sameDay
-    ? m.goodSlotSame(fmtMins12(sMin), fmtMins12(eMin))
-    : m.goodSlotRange(dStart, fmtMins12(sMin), dEnd, fmtMins12(eMin));
+  if (dailyRepeat) {
+    const days = enumerateDates(dStart, dEnd).length;
+    const duration = eMin > sMin ? eMin - sMin : 1440 - sMin + eMin;
+    const hours = (duration / 60).toFixed(1);
+    st.textContent = days === 1
+      ? m.goodDailySame(fmtMins12(sMin), fmtMins12(eMin), days, hours)
+      : m.goodDailyRange(dStart, fmtMins12(sMin), dEnd, fmtMins12(eMin), days, hours);
+  } else {
+    const sameDay = dStart === dEnd;
+    st.textContent = sameDay
+      ? m.goodSlotSame(fmtMins12(sMin), fmtMins12(eMin))
+      : m.goodSlotRange(dStart, fmtMins12(sMin), dEnd, fmtMins12(eMin));
+  }
   st.style.color = 'var(--ok)';
   return true;
 }
@@ -605,36 +686,30 @@ function refreshEnds() {
 
 async function fetchBusyFromView(dates) {
   const inList = dates.map(d => `"${d}"`).join(',');
-  const url = `${SB_URL}/rest/v1/public_busy_slots?select=*&req_date=in.(${encodeURIComponent(inList)})`;
-  const r = await fetch(url, { headers: H(), cache: 'no-store' });
-  if (!r.ok) return [];
+  const query = `?select=*&req_date=in.(${encodeURIComponent(inList)})`;
+  let r = await fetch(`${SB_URL}/rest/v1/public_busy_slots_v2${query}`, { headers: H(), cache: 'no-store' });
+  let supportsDailyRepeat = true;
+  if (r.status === 404 || r.status === 406) {
+    supportsDailyRepeat = false;
+    r = await fetch(`${SB_URL}/rest/v1/public_busy_slots${query}`, { headers: H(), cache: 'no-store' });
+  }
+  if (!r.ok) throw new Error(`Availability view request failed (${r.status}).`);
   const rows = await r.json();
-  return Array.isArray(rows) ? rows : [];
-}
-
-async function fetchBusyFromBookings(dStart, dEnd) {
-  const endQ = dEnd || dStart;
-  const orFilter = `and(date.lte.${endQ},end_date.gte.${dStart}),and(date.lte.${endQ},end_date.is.null,date.gte.${dStart})`;
-  const url = `${SB_URL}/rest/v1/bookings?select=date,end_date,start,end,status,notes&status=neq.cancelled&or=(${encodeURIComponent(orFilter)})`;
-  const r = await fetch(url, { headers: H(), cache: 'no-store' });
-  if (!r.ok) return [];
-  const rows = await r.json();
-  return (Array.isArray(rows) ? rows : []).filter(b => {
-    const bd = String(b.date || '').slice(0, 10);
-    if (!bd) return false;
-    const be = extractEndDateFromRow(b, bd);
-    return bd <= endQ && be >= dStart;
-  });
+  return { rows: Array.isArray(rows) ? rows : [], supportsDailyRepeat };
 }
 
 async function loadBusyForDates(dStart, dEnd) {
   const reqNum = ++busyReqId;
   busyByDate = {};
-  const dates = enumerateDates(dStart, dEnd || dStart);
-  if (!dates.length) {
+  availabilityReady = false;
+  availabilityFailure = 'availabilityError';
+  const endDate = dEnd || dStart;
+  const serviceDates = enumerateDates(dStart, endDate);
+  if (!serviceDates.length) {
     refreshTimes();
     return;
   }
+  const dates = dailyRepeat ? enumerateDates(dStart, addDays(endDate, 1)) : serviceDates;
   $('#slotStatus').textContent = tStr().checking;
   $('#slotStatus').style.color = '';
 
@@ -642,31 +717,25 @@ async function loadBusyForDates(dStart, dEnd) {
     const map = {};
     dates.forEach(d => { map[d] = []; });
 
-    const [viewRows, bookingRows] = await Promise.all([
-      fetchBusyFromView(dates).catch(() => []),
-      fetchBusyFromBookings(dStart, dEnd || dStart).catch(() => [])
-    ]);
+    const { rows: viewRows, supportsDailyRepeat } = await fetchBusyFromView(dates);
     if (reqNum !== busyReqId) return;
+    if (dailyRepeat && !supportsDailyRepeat) {
+      availabilityFailure = 'dailyViewMissing';
+      throw new Error('Daily availability requires public_busy_slots_v2.');
+    }
 
     viewRows.forEach(x => {
       const rowDate = String(x.req_date || x.date || '').slice(0, 10);
       const s = parseMins(x.start_time ?? x.start ?? '');
       const e = parseMins(x.end_time ?? x.end ?? '');
-      if (rowDate) addBusyIntervalToMap(map, rowDate, x.end_date || x.endDate || rowDate, s, e);
-    });
-
-    bookingRows.forEach(b => {
-      const bd = String(b.date || '').slice(0, 10);
-      const be = extractEndDateFromRow(b, bd);
-      const s = parseMins(b.start ?? b.start_time ?? '');
-      const e = parseMins(b.end ?? b.end_time ?? '');
-      if (bd) addBusyIntervalToMap(map, bd, be, s, e);
+      if (rowDate) addBusyIntervalToMap(map, rowDate, x.end_date || x.endDate, s, e, isDailyRepeatRow(x));
     });
 
     dates.forEach(d => {
       map[d].sort((a, b) => a.s - b.s);
     });
     busyByDate = map;
+    availabilityReady = true;
   } catch (e) {
     console.error('[busy-check error]', e);
   }
@@ -711,6 +780,10 @@ function applyLanguage(nextLang) {
   $('#hdSub').textContent = m.hdSub;
   $('#sec1Title').textContent = m.sec1Title;
   $('#sec1Hint').textContent = m.sec1Hint;
+  $('#dailyRepeat').textContent = dailyRepeat ? m.dailyOn : m.dailyOff;
+  $('#dailyRepeat').setAttribute('aria-pressed', String(dailyRepeat));
+  $('#dailyRepeat').classList.toggle('on', dailyRepeat);
+  $('#dailyHint').textContent = m.dailyHint;
   $('#lblStartDate').textContent = m.lblStartDate;
   $('#lblEndDate').textContent = m.lblEndDate;
   $('#timePrompt').textContent = m.timePrompt;
@@ -799,6 +872,12 @@ ed.addEventListener('change', () => {
   loadBusyForDates(rd.value, ed.value);
 });
 
+$('#dailyRepeat').addEventListener('click', () => {
+  dailyRepeat = !dailyRepeat;
+  applyLanguage(lang);
+  loadBusyForDates(rd.value, ed.value);
+});
+
 document.addEventListener('focusin', e => {
   if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) {
     setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 320);
@@ -864,7 +943,7 @@ $('#reqForm').addEventListener('submit', async e => {
     outing_details: fd.get('outing') === 'Yes' ? String(fd.get('outing_details') || '').trim() : '',
     adult_at_home: adult,
     pickup_dropoff: fd.get('pickup_dropoff') || 'No',
-    notes: String(fd.get('notes') || '').trim(),
+    notes: [String(fd.get('notes') || '').trim(), dailyRepeat ? 'Schedule: same time each day' : ''].filter(Boolean).join(' | '),
     status: 'pending'
   };
 
@@ -884,8 +963,16 @@ $('#reqForm').addEventListener('submit', async e => {
       ].filter(Boolean).join(' | ');
       await insert(p2);
     }
-    const dateLine = dStart === dEnd ? `📅 ${dStart}` : `📅 ${dStart} → ${dEnd}`;
-    $('#sum').innerHTML = `${dateLine}<br>⏰ ${fmt12(startV)} – ${fmt12(endV)}<br>👶 ${payload.children}<br>📍 ${payload.location.replace(/</g, '&lt;')}`;
+    if (dailyRepeat) {
+      const days = enumerateDates(dStart, dEnd).length;
+      const dailyMinutes = toM(endV) > toM(startV) ? toM(endV) - toM(startV) : 1440 - toM(startV) + toM(endV);
+      const hoursPerDay = dailyMinutes / 60;
+      const dateLine = dStart === dEnd ? `📅 ${dStart}` : `📅 ${dStart} → ${dEnd} (${days} days)`;
+      $('#sum').innerHTML = `${dateLine}<br>⏰ ${fmt12(startV)} – ${fmt12(endV)} each day<br>⏱️ ${hoursPerDay.toFixed(1)} hrs/day · ${(hoursPerDay * days).toFixed(1)} total hrs<br>👶 ${payload.children}<br>📍 ${payload.location.replace(/</g, '&lt;')}`;
+    } else {
+      const dateLine = dStart === dEnd ? `📅 ${dStart}` : `📅 ${dStart} → ${dEnd}`;
+      $('#sum').innerHTML = `${dateLine}<br>⏰ ${fmt12(startV)} – ${fmt12(endV)}<br>👶 ${payload.children}<br>📍 ${payload.location.replace(/</g, '&lt;')}`;
+    }
     f.style.display = 'none'; $('#bar').style.display = 'none'; $('#done').style.display = 'block';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
@@ -897,6 +984,7 @@ $('#reqForm').addEventListener('submit', async e => {
 $('#again').onclick = () => {
   const d = rd.value, f = $('#reqForm');
   f.reset(); $('#kids').innerHTML = ''; addKid();
+  dailyRepeat = false;
   applyLanguage(lang);
   rd.value = d; ed.value = d; ed.min = d;
   $('#outWrap').classList.remove('show'); $('#adultWrap').classList.add('show');

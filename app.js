@@ -64,11 +64,24 @@ const withEndDateTag = (notes, sd, ed) => {
   return cleaned ? `${cleaned}\nEnd Date: ${ed}` : `End Date: ${ed}`;
 };
 const effEndDate = b => readEndDate(b, b && b.date ? b.date : Store.today());
+const isDailyRepeat = rec => !!(rec && (rec.dailyRepeat === true || rec.daily_repeat === true))
+  || /Schedule: same time each day/i.test(String((rec && rec.notes) || ''));
+const rangeDayCount = rec => {
+  const sd = String((rec && (rec.date || rec.req_date)) || Store.today()).slice(0, 10);
+  const ed = readEndDate(rec, sd);
+  return Math.max(1, Math.round((new Date(ed + 'T00:00') - new Date(sd + 'T00:00')) / 86400000) + 1);
+};
+const sessionTimeText = b => `${fmtTime(b.start)}–${fmtTime(b.end)}${isDailyRepeat(b) ? ` each day × ${rangeDayCount(b)} days` : ''}`;
 const calcRangeHours = m => {
   const sd = m.date || Store.today();
   const ed = readEndDate(m, sd);
   const sM = toMins(m.start), eM = toMins(m.end);
   if (sM === null || eM === null) return 0;
+  if (isDailyRepeat(m)) {
+    let dailyMins = eM - sM;
+    if (dailyMins <= 0) dailyMins += 1440;
+    return Math.round((rangeDayCount(m) * dailyMins / 60) * 100) / 100;
+  }
   const dayDiff = Math.max(0, Math.round((new Date(ed + 'T00:00') - new Date(sd + 'T00:00')) / 86400000));
   const totalMins = dayDiff * 1440 + eM - sM;
   return totalMins > 0 ? Math.round((totalMins / 60) * 100) / 100 : 0;
@@ -320,6 +333,11 @@ const fromMins = mins => {
   const m = mins % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 };
+const shiftDateStr = (dateStr, delta) => {
+  const d = new Date(String(dateStr).slice(0, 10) + 'T00:00');
+  d.setDate(d.getDate() + delta);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 const shiftYm = (ym, delta) => {
   const [y, m] = (ym || Store.today().slice(0, 7)).split('-').map(Number);
   const d = new Date(y, (m - 1) + delta, 1);
@@ -331,18 +349,32 @@ const dayBookings = (dateStr, ignoreId = '') => Store.bookings()
     const sd = String(b.date || '').slice(0, 10);
     if (!sd) return false;
     const ed = readEndDate(b, sd);
-    return sd <= dateStr && ed >= dateStr;
+    const rawS = toMins(b.start), rawE = toMins(b.end);
+    const occupiedThrough = isDailyRepeat(b) && rawS !== null && rawE !== null && rawE <= rawS
+      ? shiftDateStr(ed, 1)
+      : ed;
+    return sd <= dateStr && occupiedThrough >= dateStr;
   })
   .sort(cmp);
 
 const calcFreeSlots = (dateStr, ignoreId = '', dayStart = 0, dayEnd = 24 * 60) => {
   const busy = dayBookings(dateStr, ignoreId)
-    .map(b => {
+    .flatMap(b => {
       const sd = String(b.date || '').slice(0, 10);
       const ed = readEndDate(b, sd);
       const rawS = toMins(b.start);
       const rawE = toMins(b.end);
       if (rawS === null || rawE === null) return null;
+      if (isDailyRepeat(b)) {
+        const intervals = [];
+        if (dateStr >= sd && dateStr <= ed) {
+          intervals.push({ s: rawS, e: rawE > rawS ? rawE : 1440, b });
+        }
+        if (rawE > 0 && rawE <= rawS && dateStr > sd && dateStr <= shiftDateStr(ed, 1)) {
+          intervals.push({ s: 0, e: rawE, b });
+        }
+        return intervals;
+      }
       let s = rawS, e = rawE;
       if (ed > sd) {
         if (dateStr === sd) { s = rawS; e = 1440; }
@@ -351,7 +383,7 @@ const calcFreeSlots = (dateStr, ignoreId = '', dayStart = 0, dayEnd = 24 * 60) =
       } else if (rawE <= rawS) {
         s = rawS; e = 1440;
       }
-      return { s, e, b };
+      return [{ s, e, b }];
     })
     .filter(x => x && x.s !== null && x.e !== null && x.e > x.s)
     .sort((a, b) => a.s - b.s);
@@ -387,15 +419,8 @@ function normalizePhone(p) { return String(p || '').replace(/\D+/g, '').replace(
 function findMatchingClient(reqRow) {
   const clients = Store.clients() || [];
   const reqPhone = normalizePhone(reqRow.phone);
-  const reqName = String(reqRow.parent_name || '').trim().toLowerCase();
-  if (reqPhone) { const byPhone = clients.find(c => normalizePhone(c.phone) === reqPhone); if (byPhone) return byPhone; }
-  if (reqName) {
-    const exactName = clients.find(c => String(c.parent || '').trim().toLowerCase() === reqName);
-    if (exactName) return exactName;
-    const partialName = clients.find(c => { const cp = String(c.parent || '').trim().toLowerCase(); return cp && (cp.includes(reqName) || reqName.includes(cp)); });
-    if (partialName) return partialName;
-  }
-  return null;
+  if (!reqPhone) return null;
+  return clients.find(c => normalizePhone(c.phone) === reqPhone) || null;
 }
 const reqKids = r => (Array.isArray(r.kids) && r.kids.length) ? r.kids.map(k => ({ name: titleCase(k.name), age: k.age || '' })) : parseKids(r.children);
 
@@ -557,7 +582,7 @@ function viewHomeDetail(ym, monthLabel, mo) {
     else if (type === 'hours') metricLine = `Duration: <b>${k.hours.toFixed(1)}h</b> · Total ${RM(k.total)}`;
     return `<div class="card tap" data-act="editBooking" data-id="${b.id}">
       <div class="row"><b>${esc(cname(c))}</b><span class="badge ${col}">${l}</span></div>
-      <div class="mut">${fmtRange(b.date, readEndDate(b))} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)}h)</div>
+      <div class="mut">${fmtRange(b.date, readEndDate(b))} · ${sessionTimeText(b)} (${k.hours.toFixed(1)}h total)</div>
       <div class="row" style="margin-top:6px"><span class="mut">${esc(c.children || '')}</span><span>${metricLine}</span></div>
     </div>`;
   }).join('') : `<div class="card empty">No records for ${esc(title.toLowerCase())} in ${esc(monthLabel)}</div>`;
@@ -621,7 +646,7 @@ function viewHome() {
 const bCard = b => {
   const c = Store.client(b.clientId) || { parent: '(deleted client)' }, k = calcWithRange(b), [l, col] = ST[b.status];
   return `<div class="card tap" data-act="editBooking" data-id="${b.id}"><div class="row"><b>${esc(cname(c))}</b><span class="badge ${col}">${l}</span></div>
-    <div class="mut">${fmtRange(b.date, readEndDate(b))} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)</div>
+    <div class="mut">${fmtRange(b.date, readEndDate(b))} · ${sessionTimeText(b)} (${k.hours.toFixed(1)} hrs total)</div>
     ${locShort(b) ? `<div class="mut">📍 ${esc(locShort(b))}</div>` : ''}
     ${b.outing ? `<div class="mut">🎉 ${esc(b.outing)}</div>` : ''}
     <div class="row"><span class="mut">${esc(c.children || '')}</span><b>${RM(k.total)}</b></div></div>`;
@@ -656,7 +681,12 @@ function viewCalendar() {
 
   const byDate = new Map();
   Store.bookings().filter(b => b.status !== 'cancelled').forEach(b => {
-    expandDateSpan(b.date, readEndDate(b), ym).forEach(ds => {
+    const ed = readEndDate(b);
+    const rawS = toMins(b.start), rawE = toMins(b.end);
+    const visibleEnd = isDailyRepeat(b) && rawS !== null && rawE !== null && rawE > 0 && rawE <= rawS
+      ? shiftDateStr(ed, 1)
+      : ed;
+    expandDateSpan(b.date, visibleEnd, ym).forEach(ds => {
       if (!byDate.has(ds)) byDate.set(ds, []);
       byDate.get(ds).push(b);
     });
@@ -685,7 +715,7 @@ function viewCalendar() {
       const k = calcWithRange(b), [l, col] = ST[b.status];
       return `<div class="card tap" data-act="editBooking" data-id="${b.id}" style="margin-top:8px">
         <div class="row"><b>${esc(cname(c))}</b><span class="badge ${col}">${l}</span></div>
-        <div class="mut">📅 ${fmtRange(b.date, readEndDate(b))} · ⏰ ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs) · <b>${RM(k.total)}</b></div>
+        <div class="mut">📅 ${fmtRange(b.date, readEndDate(b))} · ⏰ ${sessionTimeText(b)} (${k.hours.toFixed(1)} hrs total) · <b>${RM(k.total)}</b></div>
         ${locShort(b) ? `<div class="mut">📍 ${esc(locShort(b))}</div>` : ''}
         ${b.outing ? `<div class="mut">🎉 ${esc(b.outing)}</div>` : ''}
         ${c.children ? `<div class="mut">👶 ${esc(c.children)}</div>` : ''}
@@ -733,7 +763,7 @@ function viewSchedule() {
     + (L.map(bCard).join('') || '<div class="card empty">Nothing here yet</div>') + '<button class="fab" data-act="newBooking">＋</button>';
 }
 
-function renderAvailabilityBox(dateStr, startStr, endStr, ignoreId = '', endDateStr = '') {
+function renderAvailabilityBox(dateStr, startStr, endStr, ignoreId = '', endDateStr = '', notesStr = '') {
   const { free, busy } = calcFreeSlots(dateStr, ignoreId, 0, 24 * 60);
   const freeHtml = free.length
     ? free.map(([s, e]) => `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534;font-size:12px;font-weight:600;margin:2px 4px 2px 0">${fmtTime(fromMins(s))}–${fmtTime(fromMins(e))}</span>`).join('')
@@ -743,9 +773,20 @@ function renderAvailabilityBox(dateStr, startStr, endStr, ignoreId = '', endDate
     : `<div class="mut" style="font-size:12px">• No existing bookings on ${fmtDate(dateStr)}</div>`;
   const sMin = toMins(startStr), eMin = toMins(endStr);
   const multiDay = !!(endDateStr && endDateStr > dateStr);
+  const dailyRepeat = isDailyRepeat({ notes: notesStr });
   let conflictHtml = '';
-  if (!multiDay && sMin !== null && eMin !== null && eMin > sMin) {
-    const hits = busy.filter(x => sMin < x.e && eMin > x.s);
+  if ((!multiDay || dailyRepeat) && sMin !== null && eMin !== null && eMin !== sMin) {
+    const selectedDays = dailyRepeat ? expandDateSpan(dateStr, endDateStr || dateStr) : [dateStr];
+    const selectedIntervals = selectedDays.flatMap(ds => eMin > sMin
+      ? [{ date: ds, s: sMin, e: eMin }]
+      : [{ date: ds, s: sMin, e: 1440 }, { date: shiftDateStr(ds, 1), s: 0, e: eMin }]);
+    const hitMap = new Map();
+    selectedIntervals.forEach(interval => {
+      calcFreeSlots(interval.date, ignoreId).busy
+        .filter(x => interval.s < x.e && interval.e > x.s)
+        .forEach(x => hitMap.set(x.b.id, x));
+    });
+    const hits = [...hitMap.values()];
     if (hits.length) {
       const names = hits.map(x => { const c = Store.client(x.b.clientId) || { parent: 'Client' }; return `${esc(cname(c))} (${fmtTime(x.b.start)}–${fmtTime(x.b.end)})`; }).join(', ');
       conflictHtml = `<div class="alert" style="margin-top:6px">⚠️ Overlap with ${names}</div>`;
@@ -826,7 +867,7 @@ function bookingForm(id, status, draftOverride = null) {
       <label>Start date <input type="date" name="date" value="${b.date}" required></label>
       <label>End date <input type="date" name="endDate" value="${b.endDate}" min="${b.date}" required></label>
     </div>
-    <div id="availWrap">${renderAvailabilityBox(b.date, b.start, b.end, id || '', b.endDate)}</div>
+    <div id="availWrap">${renderAvailabilityBox(b.date, b.start, b.end, id || '', b.endDate, b.notes || '')}</div>
     <div class="two"><label>Start <input type="time" name="start" value="${b.start}" required></label><label>End <input type="time" name="end" value="${b.end}" required></label></div>
     <div class="calc" id="hrs"></div>
     <div class="two"><label>Rate type ${sel('rateType', [['hour', 'Per hour'], ['session', 'Per session']], b.rateType)}</label>
@@ -915,7 +956,7 @@ const moneyCard = b => {
     st === 'paid' ? `<button class="btn sm mini" data-act="pay" data-id="${b.id}">↩ Undo paid</button>` : ''
   ].join('');
   return `<div class="card"><div class="row"><b>${esc(cname(c))}</b><span class="badge ${badge[1]}">${badge[0]}</span></div>
-    <div class="mut">${b.invoiceNo ? esc(b.invoiceNo) + ' · ' : ''}${fmtRange(b.date, readEndDate(b))} · ${fmtTime(b.start)}–${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)</div>
+    <div class="mut">${b.invoiceNo ? esc(b.invoiceNo) + ' · ' : ''}${fmtRange(b.date, readEndDate(b))} · ${sessionTimeText(b)} (${k.hours.toFixed(1)} hrs total)</div>
     <div class="steps">${steps}</div>
     <div class="row"><span>Total</span><b>${RM(k.total)}</b></div>
     ${st === 'unpaid' || st === 'paid' ? `<div class="row mut"><span>Received ${RM(k.paid)}</span><span>Balance ${RM(k.balance)}</span></div>` : (k.paid > 0 ? `<div class="row mut"><span>Deposit ${RM(k.paid)}</span><span>Baki ${RM(k.balance)}</span></div>` : '')}
@@ -979,7 +1020,7 @@ function waText(b, forceMode = null) {
   const L = [
     header, '', `Hi ${cname(c) || 'there'} 😊`, intro, '',
     `📅 ${fmtRange(b.date, ed)}`,
-    `⏰ ${fmtTime(b.start)} – ${fmtTime(b.end)} (${k.hours.toFixed(1)} hrs)`,
+    `⏰ ${sessionTimeText(b)} (${k.hours.toFixed(1)} total hrs)`,
     locName(b) ? `📍 Location: ${locName(b)}` : null,
     b.outing ? `🎉 Outing/Event: ${b.outing}` : null,
     c.children ? `👶 ${c.children}` : null,
@@ -1136,7 +1177,7 @@ function buildPdf(b) {
   y -= 30; rect(L, y - 6, R - L, 22, '0.95 0.93 0.99');
   txt('Description', L + 6, y, 10, true); rtxt('Amount', R - 6, y, 10, true);
   y -= 26;
-  const rows = [[[`Babysitting - ${fmtRange(b.date, ed)}`, `${fmtTime(b.start)} - ${fmtTime(b.end)}  (${k.hours.toFixed(2)} hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'per session'})`], k.base]];
+  const rows = [[[`Babysitting - ${fmtRange(b.date, ed)}`, `${sessionTimeText(b)}  (${k.hours.toFixed(2)} total hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'per session'})`], k.base]];
   if (+b.transport) rows.push([['Transport'], +b.transport]);
   if (+b.overtime) rows.push([['Overtime'], +b.overtime]);
   if (+b.holiday) rows.push([['Holiday surcharge'], +b.holiday]);
@@ -1205,7 +1246,7 @@ function invoiceView(id) {
     <span class="badge ${inv ? PAYCOL[k.pay] : 'lav'}">${inv ? k.pay : 'Quote'}</span></div></div>
     <div class="card" style="margin-top:10px"><b>Bill to: ${esc(cname(c))}</b><div class="mut">${esc(loc.address || c.address || '')}</div>${c.children ? `<div class="mut">Child(ren): ${esc(c.children)}</div>` : ''}</div>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>Item</th><th class="num">Amount</th></tr></thead><tbody>
-    <tr><td>Babysitting · ${fmtRange(b.date, ed)}<br><span class="mut">${fmtTime(b.start)}–${fmtTime(b.end)} · ${k.hours.toFixed(2)} hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'per session'}</span></td><td class="num">${RM(k.base)}</td></tr>
+    <tr><td>Babysitting · ${fmtRange(b.date, ed)}<br><span class="mut">${sessionTimeText(b)} · ${k.hours.toFixed(2)} total hrs @ ${b.rateType === 'hour' ? RM(b.rate) + '/hr' : 'per session'}</span></td><td class="num">${RM(k.base)}</td></tr>
     ${+b.transport ? `<tr><td>Transport</td><td class="num">${RM(b.transport)}</td></tr>` : ''}
     ${+b.overtime ? `<tr><td>Overtime</td><td class="num">${RM(b.overtime)}</td></tr>` : ''}
     ${+b.holiday ? `<tr><td>Holiday surcharge</td><td class="num">${RM(b.holiday)}</td></tr>` : ''}
@@ -1446,8 +1487,8 @@ document.addEventListener('input', e => {
     }
     if (nm === 'deposit') { updTotals(); return; }
     updTotals();
-    if (form && (nm === 'date' || nm === 'endDate' || nm === 'start' || nm === 'end') && $('#availWrap')) {
-      $('#availWrap').innerHTML = renderAvailabilityBox(form.date.value || Store.today(), form.start.value || '', form.end.value || '', form.dataset.id || '', form.endDate ? form.endDate.value : '');
+    if (form && (nm === 'date' || nm === 'endDate' || nm === 'start' || nm === 'end' || nm === 'notes') && $('#availWrap')) {
+      $('#availWrap').innerHTML = renderAvailabilityBox(form.date.value || Store.today(), form.start.value || '', form.end.value || '', form.dataset.id || '', form.endDate ? form.endDate.value : '', form.notes ? form.notes.value : '');
     }
     const row = el.closest('.locrow');
     if (row) {
@@ -1474,8 +1515,8 @@ document.addEventListener('change', e => {
   }
   if (e.target.name === 'clientId') { $('#locWrap').innerHTML = locFieldHtml(e.target.value, {}); return; }
   if (e.target.name === 'locId') { $('#locOther').style.display = e.target.value === '__other__' ? '' : 'none'; return; }
-  if (e.target.name === 'date' || e.target.name === 'endDate' || e.target.name === 'start' || e.target.name === 'end') {
-    if ($('#availWrap')) $('#availWrap').innerHTML = renderAvailabilityBox(form.date.value || Store.today(), form.start.value || '', form.end.value || '', form.dataset.id || '', form.endDate ? form.endDate.value : '');
+  if (e.target.name === 'date' || e.target.name === 'endDate' || e.target.name === 'start' || e.target.name === 'end' || e.target.name === 'notes') {
+    if ($('#availWrap')) $('#availWrap').innerHTML = renderAvailabilityBox(form.date.value || Store.today(), form.start.value || '', form.end.value || '', form.dataset.id || '', form.endDate ? form.endDate.value : '', form.notes ? form.notes.value : '');
   }
 });
 
