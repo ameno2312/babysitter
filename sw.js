@@ -1,5 +1,5 @@
 /* Service worker v4 – 24h update check + reliable mobile refresh */
-const VERSION = '2026-12-26.1';
+const VERSION = '2026-12-26.2';
 const CACHE = 'babysitter-' + VERSION;
 const CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js';
 const ASSETS = ['./', './index.html', './styles.css', './store.js', './app.js', './request.html', './manifest.json',

@@ -63,6 +63,19 @@ const withEndDateTag = (notes, sd, ed) => {
   if (!ed || ed <= sd) return cleaned;
   return cleaned ? `${cleaned}\nEnd Date: ${ed}` : `End Date: ${ed}`;
 };
+const DAILY_REPEAT_TAG = 'Schedule: same time each day';
+const stripDailyRepeatTag = notes => String(notes || '').split(/\r?\n/)
+  .map(line => line.split(/\s*\|\s*/).filter(part => !/^Schedule:\s*same time each day$/i.test(part.trim())).join(' | ').trim())
+  .filter(Boolean).join('\n');
+const withDailyRepeatTag = (notes, enabled) => {
+  const cleaned = stripDailyRepeatTag(notes);
+  return enabled ? [cleaned, DAILY_REPEAT_TAG].filter(Boolean).join('\n') : cleaned;
+};
+const dailyRepeatForForm = form => {
+  const button = form.querySelector('[data-act="toggleDailyRepeat"]');
+  return !!button && button.dataset.dailyRepeat === 'true';
+};
+const bookingNotesForForm = form => withDailyRepeatTag(form.elements.notes.value, dailyRepeatForForm(form));
 const effEndDate = b => readEndDate(b, b && b.date ? b.date : Store.today());
 const isDailyRepeat = rec => !!(rec && (rec.dailyRepeat === true || rec.daily_repeat === true))
   || /Schedule: same time each day/i.test(String((rec && rec.notes) || ''));
@@ -72,15 +85,20 @@ const rangeDayCount = rec => {
   return Math.max(1, Math.round((new Date(ed + 'T00:00') - new Date(sd + 'T00:00')) / 86400000) + 1);
 };
 const sessionTimeText = b => `${fmtTime(b.start)}–${fmtTime(b.end)}${isDailyRepeat(b) ? ` each day × ${rangeDayCount(b)} days` : ''}`;
+const calcDailySessionHours = m => {
+  const sM = toMins(m.start), eM = toMins(m.end);
+  if (sM === null || eM === null) return 0;
+  let dailyMins = eM - sM;
+  if (dailyMins <= 0) dailyMins += 1440;
+  return Math.round((dailyMins / 60) * 100) / 100;
+};
 const calcRangeHours = m => {
   const sd = m.date || Store.today();
   const ed = readEndDate(m, sd);
   const sM = toMins(m.start), eM = toMins(m.end);
   if (sM === null || eM === null) return 0;
   if (isDailyRepeat(m)) {
-    let dailyMins = eM - sM;
-    if (dailyMins <= 0) dailyMins += 1440;
-    return Math.round((rangeDayCount(m) * dailyMins / 60) * 100) / 100;
+    return Math.round((rangeDayCount(m) * calcDailySessionHours(m)) * 100) / 100;
   }
   const dayDiff = Math.max(0, Math.round((new Date(ed + 'T00:00') - new Date(sd + 'T00:00')) / 86400000));
   const totalMins = dayDiff * 1440 + eM - sM;
@@ -859,6 +877,7 @@ function bookingForm(id, status, draftOverride = null) {
     ? `Deposit to pay (RM) <span class="mut">(untuk proceed booking)</span>`
     : `Deposit paid (RM) <span class="mut">(bila dah bayar)</span>`;
   const title = fromQuote ? 'Confirm booking' : id ? 'Edit booking' : isQuoteForm ? 'New quotation' : 'New booking';
+  const dailyRepeatEnabled = isDailyRepeat(b);
   sheet(`<h2>${title}</h2>${picker}${banner}
   <form data-form="booking" data-id="${id || ''}">
     <label>Client ${sel('clientId', clientOpts, b.clientId)}</label>
@@ -867,7 +886,11 @@ function bookingForm(id, status, draftOverride = null) {
       <label>Start date <input type="date" name="date" value="${b.date}" required></label>
       <label>End date <input type="date" name="endDate" value="${b.endDate}" min="${b.date}" required></label>
     </div>
-    <div id="availWrap">${renderAvailabilityBox(b.date, b.start, b.end, id || '', b.endDate, b.notes || '')}</div>
+    <button type="button" class="btn alt" data-act="toggleDailyRepeat" data-daily-repeat="${dailyRepeatEnabled}" aria-pressed="${dailyRepeatEnabled}" style="width:100%;margin-top:8px">
+      ${dailyRepeatEnabled ? '✅ Daily slots enabled' : '🔁 Split into daily slots'}
+    </button>
+    <div class="mut" style="margin-top:4px">Use the same start and end time on each date. An earlier end time means the session runs overnight; check AM/PM.</div>
+    <div id="availWrap">${renderAvailabilityBox(b.date, b.start, b.end, id || '', b.endDate, withDailyRepeatTag(b.notes || '', dailyRepeatEnabled))}</div>
     <div class="two"><label>Start <input type="time" name="start" value="${b.start}" required></label><label>End <input type="time" name="end" value="${b.end}" required></label></div>
     <div class="calc" id="hrs"></div>
     <div class="two"><label>Rate type ${sel('rateType', [['hour', 'Per hour'], ['session', 'Per session']], b.rateType)}</label>
@@ -878,7 +901,7 @@ function bookingForm(id, status, draftOverride = null) {
     <div class="two"><label id="depoLbl"><span id="depoLblText">${depoLabel}</span> <input type="number" step="0.01" inputmode="decimal" name="deposit" value="${b.deposit}"></label>
       <label>Status ${sel('status', Object.entries(ST).map(([k, v]) => [k, v[0]]), b.status)}</label></div>
     <label>🎉 Outing / acara istimewa <input name="outing" value="${esc(b.outing || '')}" placeholder="Kosongkan kalau tiada (cth: majlis hari jadi di Sunway Lagoon)"></label>
-    <label>Session notes <textarea name="notes" rows="2">${esc(b.notes)}</textarea></label>
+    <label>Session notes <textarea name="notes" rows="2">${esc(stripDailyRepeatTag(b.notes))}</textarea></label>
     <div class="calc" id="tot"></div>
     <button class="btn" style="width:100%;margin-top:12px">Save</button>
     <button type="button" class="btn ok" data-act="saveShareWA" style="width:100%;margin-top:8px">💬 Save &amp; Send WhatsApp</button>
@@ -1089,7 +1112,8 @@ function collectBookingForm(form) {
     clientId: f.clientId.value, date: startDate, endDate, end_date: endDate, start: f.start.value, end: f.end.value,
     rateType: f.rateType.value, rate: f.rate.value, transport: f.transport.value, overtime: f.overtime.value,
     holiday: f.holiday.value, deposit: f.deposit.value, status: f.status.value,
-    outing: f.outing ? f.outing.value.trim() : '', notes: withEndDateTag(rawNotes, startDate, endDate)
+    outing: f.outing ? f.outing.value.trim() : '',
+    notes: withEndDateTag(withDailyRepeatTag(rawNotes, dailyRepeatForForm(form)), startDate, endDate)
   }, ['rate', 'transport', 'overtime', 'holiday', 'deposit']);
   const lid = f.locId ? f.locId.value : '__other__';
   if (lid === '__other__') { data.locId = ''; data.locAddress = f.locCustom ? f.locCustom.value.trim() : ''; data.locLabel = data.locAddress ? 'Lain-lain' : ''; }
@@ -1312,7 +1336,11 @@ function updTotals() {
   const f = document.querySelector('#sheet form');
   if (!f || !['booking', 'invoice'].includes(f.dataset.form)) return;
   const old = f.dataset.id ? (Store.booking(f.dataset.id) || {}) : {};
-  const m = { ...old, ...Object.fromEntries(new FormData(f)) };
+  const formValues = Object.fromEntries(new FormData(f));
+  const notes = f.dataset.form === 'booking'
+    ? bookingNotesForForm(f)
+    : (f.elements.notes ? f.elements.notes.value : (old.notes || ''));
+  const m = { ...old, ...formValues, notes };
   const isQ = m.status === 'inquiry';
   const dlText = $('#depoLblText');
   if (dlText && f.dataset.form === 'booking') {
@@ -1324,7 +1352,10 @@ function updTotals() {
   if (!m.start || !m.end) { if (hrs) hrs.textContent = ''; if (tot) tot.textContent = ''; return; }
   const k = calcWithRange(m);
   const depoAmt = +m.deposit || 0;
-  if (hrs) hrs.innerHTML = `⏱ Total hours: <b>${k.hours.toFixed(2)} hrs</b>`;
+  const dailyBreakdown = isDailyRepeat(m)
+    ? ` <span class="mut">(${calcDailySessionHours(m).toFixed(2)} hrs/day × ${rangeDayCount(m)} days)</span>`
+    : '';
+  if (hrs) hrs.innerHTML = `⏱ Total hours: <b>${k.hours.toFixed(2)} hrs</b>${dailyBreakdown}`;
   if (tot) {
     if (isQ) {
       const subLine = depoAmt > 0 ? `Deposit to pay ${RM(depoAmt)} · Baki ${RM(k.balance)}` : `Balance ${RM(k.balance)}`;
@@ -1346,6 +1377,26 @@ document.addEventListener('click', e => {
     return render(true);
   }
   const a = t.dataset.act, id = t.dataset.id;
+  if (a === 'toggleDailyRepeat') {
+    const form = t.closest('form[data-form="booking"]');
+    if (!form) return;
+    const enabled = t.dataset.dailyRepeat !== 'true';
+    t.dataset.dailyRepeat = String(enabled);
+    t.setAttribute('aria-pressed', String(enabled));
+    t.textContent = enabled ? '✅ Daily slots enabled' : '🔁 Split into daily slots';
+    updTotals();
+    if ($('#availWrap')) {
+      $('#availWrap').innerHTML = renderAvailabilityBox(
+        form.elements.date.value || Store.today(),
+        form.elements.start.value || '',
+        form.elements.end.value || '',
+        form.dataset.id || '',
+        form.elements.endDate ? form.elements.endDate.value : '',
+        bookingNotesForForm(form)
+      );
+    }
+    return;
+  }
   if (a === 'backdrop') { if (e.target === t) closeSheet(); return; }
   if (a === 'close') return closeSheet();
   if (a === 'settings') return settingsSheet();
@@ -1488,7 +1539,7 @@ document.addEventListener('input', e => {
     if (nm === 'deposit') { updTotals(); return; }
     updTotals();
     if (form && (nm === 'date' || nm === 'endDate' || nm === 'start' || nm === 'end' || nm === 'notes') && $('#availWrap')) {
-      $('#availWrap').innerHTML = renderAvailabilityBox(form.date.value || Store.today(), form.start.value || '', form.end.value || '', form.dataset.id || '', form.endDate ? form.endDate.value : '', form.notes ? form.notes.value : '');
+      $('#availWrap').innerHTML = renderAvailabilityBox(form.date.value || Store.today(), form.start.value || '', form.end.value || '', form.dataset.id || '', form.endDate ? form.endDate.value : '', bookingNotesForForm(form));
     }
     const row = el.closest('.locrow');
     if (row) {
@@ -1516,7 +1567,7 @@ document.addEventListener('change', e => {
   if (e.target.name === 'clientId') { $('#locWrap').innerHTML = locFieldHtml(e.target.value, {}); return; }
   if (e.target.name === 'locId') { $('#locOther').style.display = e.target.value === '__other__' ? '' : 'none'; return; }
   if (e.target.name === 'date' || e.target.name === 'endDate' || e.target.name === 'start' || e.target.name === 'end' || e.target.name === 'notes') {
-    if ($('#availWrap')) $('#availWrap').innerHTML = renderAvailabilityBox(form.date.value || Store.today(), form.start.value || '', form.end.value || '', form.dataset.id || '', form.endDate ? form.endDate.value : '', form.notes ? form.notes.value : '');
+    if ($('#availWrap')) $('#availWrap').innerHTML = renderAvailabilityBox(form.date.value || Store.today(), form.start.value || '', form.end.value || '', form.dataset.id || '', form.endDate ? form.endDate.value : '', bookingNotesForForm(form));
   }
 });
 
